@@ -1131,8 +1131,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                             if inlined.can_be_inlined_from_property_access() {
                                 // "[obj.m][0]()" => "(0, obj.m)()"
                                 // "[obj.m][0]``" => "(0, obj.m)``"
-                                *e = if used_as.is_callee()
-                                    && inlined.has_value_for_this_in_call()
+                                *e = if used_as.is_callee() && inlined.has_value_for_this_in_call()
                                 {
                                     p.new_expr(E::Number::new(0.0), expr.loc)
                                         .join_with_comma(inlined)
