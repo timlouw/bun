@@ -564,14 +564,12 @@ impl Printer<'_, '_, '_, '_, '_> {
     /// Whether the expression is printed as a link of an optional chain.
     fn is_link_of_chain(&self, expression: ExprId) -> bool {
         let hir = self.file.hir;
-        let expression = self.file.skip_to_written_expression(expression);
-        let chain = match hir[expression].kind {
+        let chain = match hir[self.file.skip_to_written_expression(expression)].kind {
             ExprKind::Dot { chain, .. } | ExprKind::Index { chain, .. } => chain,
             ExprKind::Call(site) => hir[site].chain,
             _ => Chain::No,
         };
-        let imported_name = self.file.written_name_of_hoisted_import(expression);
-        chain != Chain::No && imported_name.is_none() && self.constant_of(expression).is_none()
+        chain != Chain::No
     }
 
     fn begin_link(&mut self, chain: Chain, around: &mut Around) -> bool {
