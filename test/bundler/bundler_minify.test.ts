@@ -2160,9 +2160,7 @@ describe("bundler", () => {
   ];
   itBundled("minify/LetUndefinedIsImplicit", {
     files: {
-      "/entry.js": letUndefinedCases
-        .map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`)
-        .join("\n"),
+      "/entry.js": letUndefinedCases.map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`).join("\n"),
     },
     minifySyntax: true,
     onAfterBundle(api) {
@@ -2406,7 +2404,10 @@ describe("bundler", () => {
     // A call marked as pure keeps its function unless the value is pure too
     ["y = /* @__PURE__ */ (() => x())()", "y = /* @__PURE__ */ (() => x())();"],
     ["return /* @__PURE__ */ (() => arg0)()", "return arg0;"],
-    ["let v = /* @__PURE__ */ (() => arg0())(); return [v, v]", "let v = /* @__PURE__ */ (() => arg0())(); return [v, v];"],
+    [
+      "let v = /* @__PURE__ */ (() => arg0())(); return [v, v]",
+      "let v = /* @__PURE__ */ (() => arg0())(); return [v, v];",
+    ],
     ["let y = () => arg0(); return /* @__PURE__ */ y()", "return /* @__PURE__ */ (() => arg0())();"],
 
     // The value must not become a reference where the call was none
@@ -2481,9 +2482,7 @@ describe("bundler", () => {
   ];
   itBundled("minify/CalledArrowIsUnwrapped", {
     files: {
-      "/entry.js": calledArrowCases
-        .map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`)
-        .join("\n"),
+      "/entry.js": calledArrowCases.map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`).join("\n"),
     },
     minifySyntax: true,
     onAfterBundle(api) {

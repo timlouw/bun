@@ -2795,9 +2795,9 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     //
                     // What a statement holds is there for its value alone, whatever it is.
                     *expr = match result.data {
-                        js_ast::ExprData::ECall(call) => self
-                            .maybe_inline_iife(result.loc, &call)
-                            .unwrap_or(result),
+                        js_ast::ExprData::ECall(call) => {
+                            self.maybe_inline_iife(result.loc, &call).unwrap_or(result)
+                        }
                         _ => result,
                     };
                 }
