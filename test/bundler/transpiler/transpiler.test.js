@@ -5045,7 +5045,8 @@ console.log(foo, array);
       // The value must not become a reference where the call was none
       check("return (() => arg0.method)()()", "return (0, arg0.method)();");
       check("return (() => arg0[arg1])()()", "return (0, arg0[arg1])();");
-      check("return (() => arg0.method)()`x`", "return (0, arg0.method)`x`;");
+      check("return (() => arg0.method)()`x`", "return (() => arg0.method)()`x`;");
+      check("return (() => arg0)()`x`", "return arg0`x`;");
       check("return (() => arg0)()()", "return arg0();");
       check("return (() => arg0.method)().call(arg1)", "return arg0.method.call(arg1);");
       check("return delete (() => arg0.prop)()", "return delete (() => arg0.prop)();");
@@ -5070,6 +5071,17 @@ console.log(foo, array);
       check("let y = () => arg0.method; return y()`x`", "return (() => arg0.method)()`x`;");
       check("let y = () => unbound; return y()", "return (() => unbound)();");
       check("let y = () => arg0.method; return typeof y()", "return typeof arg0.method;");
+
+      // What a variable is moved into is visited again
+      check("let y = [1]; return y + (() => arg0.method)()()", "return [1] + (0, arg0.method)();");
+      check("let y = [1]; return y + (() => arg0.method)()`x`", "return [1] + (() => arg0.method)()`x`;");
+      check("let y = [1]; return y + typeof (() => unbound)()", "return [1] + typeof (0, unbound);");
+
+      // No call is put in tail position that the source has elsewhere
+      check("let x = (() => arg0())(); return x", "let x = arg0(); return x;");
+      check("let y = () => arg0(); let x = y(); return x", "let x = arg0(); return x;");
+      check("return (() => new Error())()", "return new Error;");
+      check("let x = (() => new Error())(); return x", "return new Error;");
     });
 
     it("drops the undefined that a let starts with", () => {

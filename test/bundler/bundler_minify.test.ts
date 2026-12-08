@@ -2248,7 +2248,8 @@ describe("bundler", () => {
         const o = { p: 1, m() { return this === undefined ? "undefined" : this === o ? "o" : typeof this; } };
         const log = [];
         const cases = {
-          callee() { return [(() => o.m)()(), (() => o["m"])()(), (() => o.m)()\`x\`, (() => { return o.m; })()()].join(); },
+          callee() { return [(() => o.m)()(), (() => o["m"])()(), (() => { return o.m; })()()].join(); },
+          tag() { return (() => o.m)()\`x\`; },
           deleted() { const d = { p: 1 }; return [delete (() => d.p)(), "p" in d].join(); },
           typeofOfNoName() { try { return typeof (() => nothingDeclaresThis)(); } catch (e) { return e.constructor.name; } },
           typeofAfterSubstitution() { try { const y = () => nothingDeclaresThis; return typeof y(); } catch (e) { return e.constructor.name; } },
@@ -2267,6 +2268,13 @@ describe("bundler", () => {
           inOrder() { const out = []; out.push(1); (() => { out.push(2); })(); out.push(3); return out.join(""); },
           thrown() { try { (() => { throw new Error("x"); })(); } catch (e) { return e.message; } },
           pure() { let n = 0; const v = /* @__PURE__ */ (() => ++n)(); return [v, n].join(); },
+          visitedAgain() { const b = [1]; return [b.length + (() => o.m)()(), b.length + (() => o.m)()\`x\`].join(); },
+          inTheStack() {
+            function made() { return new Error("made"); }
+            function direct() { const error = (() => new Error("direct"))(); return error; }
+            function through() { const error = (() => made())(); return error; }
+            return [/\bdirect\b/.test(direct().stack), /\bthrough\b/.test(through().stack)].join();
+          },
         };
         for (const [name, run] of Object.entries(cases)) console.log(name, run.call({}, 1));
       `,
@@ -2274,7 +2282,8 @@ describe("bundler", () => {
     minifySyntax: true,
     run: {
       stdout: [
-        "callee undefined,undefined,undefined,undefined",
+        "callee undefined,undefined,undefined",
+        "tag undefined",
         "deleted true,true",
         "typeofOfNoName ReferenceError",
         "typeofAfterSubstitution ReferenceError",
@@ -2293,6 +2302,8 @@ describe("bundler", () => {
         "inOrder 123",
         "thrown x",
         "pure 1,1",
+        "visitedAgain 1undefined,1undefined",
+        "inTheStack true,true",
       ].join("\n"),
     },
     onAfterBundle(api) {
@@ -2300,9 +2311,10 @@ describe("bundler", () => {
       // The ones that can go are gone.
       expect(code).not.toContain("(() => 3)");
       expect(code).not.toContain("out.push(2);\n    })()");
+      expect(code).toContain("(0, o.m)()");
       // The ones that must stay are there.
       expect(code).toContain("delete (() => d.p)()");
-      expect(code).toContain("(0, o.m)");
+      expect(code).toContain("(() => o.m)()`x`");
     },
   });
 
