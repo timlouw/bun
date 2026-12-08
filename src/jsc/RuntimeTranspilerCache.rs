@@ -97,7 +97,8 @@ bun_core::declare_scope!(cache, visible);
 /// Version 57: An arrow function that takes nothing and is called where it is written is
 /// replaced by what it returns.
 /// Version 58: `let x = undefined` is printed as `let x`.
-const EXPECTED_VERSION: u32 = 58;
+/// Version 59: An optional chain keeps its parentheses in `new (a?.b)()` and in `` (a?.b)`x` ``.
+const EXPECTED_VERSION: u32 = 59;
 
 /// Source files smaller than this are not written to / read from the on-disk
 /// transpiler cache. Originally 50 KiB, which excluded almost every file in a

@@ -3393,7 +3393,12 @@ pub(crate) mod __gated_printer {
                     self.add_source_mapping(expr.loc);
                     self.print(b"new");
                     self.print_space();
-                    self.print_expr(e.target, Level::New, ExprFlag::forbid_call());
+                    // "new (a?.b)()" must not become "new a?.b()", which does not parse
+                    self.print_expr(
+                        e.target,
+                        Level::New,
+                        ExprFlag::forbid_call() | ExprFlag::HasNonOptionalChainParent,
+                    );
                     let args = e.args.slice();
                     if !args.is_empty() || level.gte(Level::Postfix) {
                         self.print(b"(");
