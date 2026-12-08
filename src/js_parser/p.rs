@@ -3327,6 +3327,13 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             return None;
         }
 
+        // An optional chain ends where the function returns. "new (() => a?.b)()()"
+        // must not become "new a?.b()", and the folds of "[a?.b][0]" and
+        // "({ f: a?.b }).f" leave one where it is for the same reason.
+        if !value.can_be_inlined_from_property_access() {
+            return None;
+        }
+
         // Be careful about "/* @__PURE__ */" comments:
         //
         //   OK:  "(() => x)()"                 => "x"

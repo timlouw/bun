@@ -128,6 +128,15 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         optional_chain: &mut Option<OptionalChain>,
         left: &mut Expr,
     ) -> CResult {
+        // "new a?.b()" does not parse. What "new" constructs is the only thing
+        // that is parsed at this level.
+        if level == Level::Member {
+            p.log().add_range_error(
+                Some(p.source),
+                p.lexer.range(),
+                b"Cannot use an unparenthesized optional chain inside the target of \"new\"",
+            );
+        }
         p.lexer.next()?;
         let mut optional_start: Option<OptionalChain> = Some(OptionalChain::Start);
 
