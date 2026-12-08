@@ -243,6 +243,48 @@ describe("bundler", () => {
     },
   });
 
+  itBundled("edgecase/OptionalChainKeepsItsParentheses", {
+    files: {
+      "/entry.js": /* js */ `
+        const q = { K: class { v = 7; }, g: { h: class { v = 8; } }, make: () => class { v = 9; }, tag: strings => strings[0] };
+        const none = null;
+        const thrown = run => { try { return run(); } catch (error) { return error.constructor.name; } };
+        console.log(
+          new (q?.K)().v,
+          new (q?.g.h)().v,
+          new (q?.["K"])(1).v,
+          new (q.make?.())().v,
+          new (q?.make().prototype.constructor)().v,
+          (q?.tag)\`a\`,
+          (q?.["tag"])\`b\`,
+          thrown(() => new (none?.K)()),
+          thrown(() => (none?.tag)\`c\`),
+        );
+      `,
+    },
+    run: { stdout: "7 8 7 9 9 a b TypeError TypeError" },
+  });
+
+  itBundled("edgecase/CalledTagOfAConstructedTemplate", {
+    files: {
+      "/entry.js": /* js */ `
+        const calls = [];
+        function made(name) {
+          calls.push(new.target ? "made is constructed" : "made is called");
+          return strings => class { v = name + strings[0]; };
+        }
+        const q = { made };
+        console.log(
+          new (made("a")\`b\`)().v,
+          new (q.made("c")\`d\`)().v,
+          (new (made("e")\`f\`)).v,
+          calls.join(", "),
+        );
+      `,
+    },
+    run: { stdout: "ab cd ef made is called, made is called, made is called" },
+  });
+
   itBundled("edgecase/StarExternal", {
     files: {
       "/entry.js": /* js */ `

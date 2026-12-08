@@ -561,6 +561,17 @@ impl Printer<'_, '_, '_, '_, '_> {
         self.minifies_syntax() && name.is_ascii() && is_identifier(name)
     }
 
+    /// Whether the expression is printed as a link of an optional chain.
+    fn is_link_of_chain(&self, expression: ExprId) -> bool {
+        let hir = self.file.hir;
+        let chain = match hir[self.file.skip_to_written_expression(expression)].kind {
+            ExprKind::Dot { chain, .. } | ExprKind::Index { chain, .. } => chain,
+            ExprKind::Call(site) => hir[site].chain,
+            _ => Chain::No,
+        };
+        chain != Chain::No
+    }
+
     fn begin_link(&mut self, chain: Chain, around: &mut Around) -> bool {
         let wraps = is_link_in_brackets(chain, around.has_parent_outside_chain);
         if wraps {
@@ -569,6 +580,8 @@ impl Printer<'_, '_, '_, '_, '_> {
         }
         around.has_parent_outside_chain = chain == Chain::No;
         around.forbids_in = false;
+        // "new ((a?.b().c).d)()": a call inside the chain has no brackets of its own.
+        around.forbids_call &= chain == Chain::No;
         wraps
     }
 
@@ -994,12 +1007,19 @@ impl Printer<'_, '_, '_, '_, '_> {
                     .filter(|_| !wraps)
                     .unwrap_or(self.text.len());
                 self.text.extend_from_slice(b"new ");
-                let callee = Around {
-                    forbids_call: true,
-                    start_of_new: Some(start),
-                    ..Around::default()
-                };
-                self.expression(site.callee, Level::New, callee);
+                if self.is_link_of_chain(site.callee) {
+                    // "new (a?.b)()": the chain ends where `new` constructs it.
+                    self.text.push(b'(');
+                    self.expression(site.callee, Level::Lowest, Around::default());
+                    self.text.push(b')');
+                } else {
+                    let callee = Around {
+                        forbids_call: true,
+                        start_of_new: Some(start),
+                        ..Around::default()
+                    };
+                    self.expression(site.callee, Level::New, callee);
+                }
                 if !site.args.is_empty() || level >= Level::Postfix {
                     self.text.push(b'(');
                     self.list(hir.ids(site.args));
@@ -1104,11 +1124,20 @@ impl Printer<'_, '_, '_, '_, '_> {
                     .all(|part| self.file.queries.atom_bytes(part.raw).is_ascii()) =>
             {
                 let start = around.start_of_new.unwrap_or(self.text.len());
-                let tag = Around {
-                    start_of_new: around.start_of_new,
-                    ..Around::default()
-                };
-                self.expression(hir[site].callee, Level::Postfix, tag);
+                if self.is_link_of_chain(hir[site].callee) {
+                    // "(a?.b)`x`": the chain ends where it is a tag.
+                    self.text.push(b'(');
+                    self.expression(hir[site].callee, Level::Lowest, Around::default());
+                    self.text.push(b')');
+                } else {
+                    // "new (a()`x`)()" is printed as "new (a())`x`()": a call in the tag is in brackets too.
+                    let tag = Around {
+                        forbids_call: around.forbids_call,
+                        start_of_new: around.start_of_new,
+                        ..Around::default()
+                    };
+                    self.expression(hir[site].callee, Level::Postfix, tag);
+                }
                 self.text.push(b'`');
                 let mut substitutions = hir.ids(hir[site].args);
                 for (index, part) in hir.template_parts(hir.template_of(site)).iter().enumerate() {
