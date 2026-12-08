@@ -3,7 +3,7 @@
 //
 // The flags of the driver go to the build with --aot alone. `--define MARK=1` makes one of eight programs print something else in that executable and nowhere else.
 //
-// `this` of a module is `undefined` in the executable and `null` under `bun run`. The driver passes over that difference, and over no other `null` that became `undefined`:
+// `this` of a module is `undefined` in the executable and under `bun run`. The driver passes over no `null` that became `undefined`:
 // a generator lays statements into the body of a method as they are, and the `this` of such a method is not the module's.
 //
 // The two runs spell the text of a function differently, and the driver passes over that. A program that prints the word "function", as `typeof` does, shows no such text.
@@ -125,7 +125,7 @@ describe("compile/aot/the driver of generated programs", () => {
     expect(run.exitCode).toBe(0);
   }, 300_000);
 
-  test("keeps a null that became undefined beside a program that reads `this` of the module, which is null on both sides", async () => {
+  test("keeps a null that became undefined beside a program that reads `this` of the module, which is undefined on both sides", async () => {
     using folder = tempDir("aot-the-driver-knows-this-of-the-module", {
       "programs/p0.ts": aNullBecomesUndefinedBesideAMethod,
       "programs/p1.ts": readsThisOfTheModule,

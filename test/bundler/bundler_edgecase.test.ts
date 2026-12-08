@@ -285,6 +285,34 @@ describe("bundler", () => {
     run: { stdout: "ab cd ef made is called, made is called, made is called" },
   });
 
+  for (const minifySyntax of [false, true]) {
+    itBundled(`edgecase/TopLevelThisOfAnESModuleIsUndefined${minifySyntax ? "Minified" : ""}`, {
+      files: {
+        "/entry.js": /* js */ `
+          import { fromOther } from "./other.js";
+          const inArrow = (() => this)();
+          const thrown = run => { try { return run(); } catch (error) { return error.constructor.name; } };
+          class C { field = this; static own = this; method() { return this; } }
+          function plain() { return this; }
+          const c = new C();
+          console.log(
+            this, typeof this, this === undefined, this === null, this == null, inArrow, String(this ?? "none"),
+            fromOther[0], fromOther[1], thrown(() => this.x), this?.x, delete this,
+            c.field === c, C.own === C, c.method() === c, plain(),
+          );
+        `,
+        "/other.js": /* js */ `
+          export const fromOther = [this, typeof this];
+        `,
+      },
+      minifySyntax,
+      run: {
+        stdout:
+          "undefined undefined true false true undefined none undefined undefined TypeError undefined true true true true undefined",
+      },
+    });
+  }
+
   itBundled("edgecase/StarExternal", {
     files: {
       "/entry.js": /* js */ `
