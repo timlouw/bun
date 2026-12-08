@@ -3646,7 +3646,9 @@ pub(crate) mod __gated_printer {
                             wrap = true;
                             self.print(b"(");
                         }
-                        flags.remove(ExprFlag::HasNonOptionalChainParent);
+                        // What is around the chain says nothing of a call inside it:
+                        // "new ((a?.b().c).d)()" must not become "new ((a?.b()).c).d()"
+                        flags -= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
                     }
                     flags &= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
 
@@ -3710,7 +3712,7 @@ pub(crate) mod __gated_printer {
                             wrap = true;
                             self.print(b"(");
                         }
-                        flags.remove(ExprFlag::HasNonOptionalChainParent);
+                        flags -= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
                     }
 
                     // The index target is not directly followed by `of`.

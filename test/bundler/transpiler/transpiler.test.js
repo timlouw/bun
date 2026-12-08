@@ -4272,6 +4272,13 @@ console.log(resolve.length)
     expectPrinted_("new (a?.b()[c])(d)", "new (a?.b()[c])(d)");
     expectPrinted_("new (a?.().b)()", "new (a?.().b)");
     expectPrinted_("(a?.b().c)`x`", "(a?.b().c)`x`");
+    expectPrinted_("new ((a?.b().c).d)()", "new (a?.b().c).d");
+    expectPrinted_("new ((a?.b().c)[d])(e)", "new (a?.b().c)[d](e)");
+    expectPrinted_("new (a?.b().c ? d : e)()", "new (a?.b().c ? d : e)");
+    expectPrinted_("new (a ? b : c?.d().e)()", "new (a ? b : c?.d().e)");
+    expectPrinted_("new ((a?.b().c).d`x`)()", "new (a?.b().c).d`x`");
+    expectPrinted_("new ((a()?.b).c)()", "new (a()?.b).c");
+    expectPrinted_("new ((a()?.[b])[c])()", "new (a()?.[b])[c]");
 
     // Inside other parentheses a chain needs none of its own
     expectPrinted_("new (a?.b ? c : d)()", "new (a?.b ? c : d)");
@@ -4305,6 +4312,11 @@ console.log(resolve.length)
     expectPrinted_("new (a()()`x`)()", "new (a()())`x`");
     expectPrinted_("new (new (a()`x`))()", "new new (a())`x`()");
     expectPrinted_('new (import("b")`x`)()', 'new (import("b"))`x`');
+
+    // A chain in parentheses of its own, between `new` and the call, ends what `new` asks of it
+    expectPrinted_("new (a()`x`?.b).c()", "new (a()`x`?.b).c");
+    expectPrinted_("new ((a()?.b).c`x`)()", "new (a()?.b).c`x`");
+    expectPrinted_("new ((a?.b().c).d`x`)()", "new (a?.b().c).d`x`");
 
     // A call after the template was in parentheses already
     expectPrinted_("new (a`x`())()", "new (a`x`())");
