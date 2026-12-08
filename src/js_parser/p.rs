@@ -3318,6 +3318,13 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             _ => return None,
         };
 
+        // A function or a class that has no name takes one from where it is written:
+        // "const f = (() => () => {})()" leaves it without one, "const f = () => {}"
+        // names it "f".
+        if value.is_anonymous_named() {
+            return None;
+        }
+
         // Be careful about "/* @__PURE__ */" comments:
         //
         //   OK:  "(() => x)()"                 => "x"

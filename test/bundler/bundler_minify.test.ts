@@ -2268,6 +2268,13 @@ describe("bundler", () => {
           inOrder() { const out = []; out.push(1); (() => { out.push(2); })(); out.push(3); return out.join(""); },
           thrown() { try { (() => { throw new Error("x"); })(); } catch (e) { return e.message; } },
           pure() { let n = 0; const v = /* @__PURE__ */ (() => ++n)(); return [v, n].join(); },
+          unnamed() {
+            const a = (() => () => 1)(), b = (() => function () {})(), c = (() => class {})();
+            let d; d = (() => () => 1)();
+            const holder = { k: (() => () => 1)() };
+            const y = () => () => 1; const e = y();
+            return JSON.stringify([a.name, b.name, c.name, d.name, holder.k.name, e.name]);
+          },
           visitedAgain() { const b = [1]; return [b.length + (() => o.m)()(), b.length + (() => o.m)()\`x\`].join(); },
           inTheStack() {
             function made() { return new Error("made"); }
@@ -2302,6 +2309,7 @@ describe("bundler", () => {
         "inOrder 123",
         "thrown x",
         "pure 1,1",
+        'unnamed ["","","","","",""]',
         "visitedAgain 1undefined,1undefined",
         "inTheStack true,true",
       ].join("\n"),
