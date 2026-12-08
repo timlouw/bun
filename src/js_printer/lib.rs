@@ -4128,7 +4128,20 @@ pub(crate) mod __gated_printer {
 
                     if let Some(tag) = &e.tag {
                         self.add_source_mapping(expr.loc);
-                        self.print_callee(tag.expr, ExprFlag::none());
+                        // Optional chains are forbidden in template tags
+                        let is_optional_chain = match &tag.expr.data {
+                            ExprData::EDot(d) => d.optional_chain.is_some(),
+                            ExprData::EIndex(i) => i.optional_chain.is_some(),
+                            ExprData::ECall(c) => c.optional_chain.is_some(),
+                            _ => false,
+                        };
+                        if is_optional_chain {
+                            self.print(b"(");
+                            self.print_expr(tag.expr, Level::Lowest, ExprFlag::none());
+                            self.print(b")");
+                        } else {
+                            self.print_callee(tag.expr, ExprFlag::none());
+                        }
                     } else {
                         self.add_source_mapping(expr.loc);
                     }

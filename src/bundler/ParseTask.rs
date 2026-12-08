@@ -2245,6 +2245,8 @@ pub mod parse_worker {
         };
         opts.features.minify_syntax = topts.minify_syntax;
         opts.features.is_library = topts.is_library;
+        // A bundle is a build: it gets every syntax pass. A library keeps its statements as written.
+        opts.features.minify_syntax_statements = topts.minify_syntax && !topts.is_library;
         opts.features.minify_identifiers = topts.minify_identifiers;
         opts.features.minify_keep_names = topts.keep_names;
         opts.features.minify_whitespace = topts.minify_whitespace;
