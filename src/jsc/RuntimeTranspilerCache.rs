@@ -94,7 +94,7 @@ bun_core::declare_scope!(cache, visible);
 /// call target does.
 /// Version 56: the single-use `let`/`const` inliner no longer deletes a declaration
 /// in one switch case clause that a later clause still uses.
-/// Version 57: An optional chain keeps its parentheses in `new (a?.b)()` and in `` (a?.b)`x` ``.
+/// Version 57: `new (a?.b)()`, `` (a?.b)`x` `` and `` new (a()`x`)() `` keep their parentheses.
 const EXPECTED_VERSION: u32 = 57;
 
 /// Source files smaller than this are not written to / read from the on-disk

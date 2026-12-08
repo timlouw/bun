@@ -1438,6 +1438,18 @@ pub trait RequireOrImportMetaSource {
     ) -> RequireOrImportMeta;
 }
 
+/// A link of an optional chain. In parentheses the chain ends, and it has to where `new`
+/// constructs it and where it is the tag of a template.
+fn is_optional_chain(expr: &js_ast::Expr) -> bool {
+    use js_ast::ExprData;
+    match &expr.data {
+        ExprData::EDot(e) => e.optional_chain.is_some(),
+        ExprData::EIndex(e) => e.optional_chain.is_some(),
+        ExprData::ECall(e) => e.optional_chain.is_some(),
+        _ => false,
+    }
+}
+
 fn is_identifier_or_numeric_constant_or_property_access(expr: &js_ast::Expr) -> bool {
     use js_ast::ExprData;
     match &expr.data {
@@ -3393,12 +3405,14 @@ pub(crate) mod __gated_printer {
                     self.add_source_mapping(expr.loc);
                     self.print(b"new");
                     self.print_space();
-                    // "new (a?.b)()" must not become "new a?.b()", which does not parse
-                    self.print_expr(
-                        e.target,
-                        Level::New,
-                        ExprFlag::forbid_call() | ExprFlag::HasNonOptionalChainParent,
-                    );
+                    if is_optional_chain(&e.target) {
+                        // "new (a?.b)()" must not become "new a?.b()", which does not parse
+                        self.print(b"(");
+                        self.print_expr(e.target, Level::Lowest, ExprFlag::none());
+                        self.print(b")");
+                    } else {
+                        self.print_expr(e.target, Level::New, ExprFlag::forbid_call());
+                    }
                     let args = e.args.slice();
                     if !args.is_empty() || level.gte(Level::Postfix) {
                         self.print(b"(");
@@ -4159,19 +4173,14 @@ pub(crate) mod __gated_printer {
 
                     if let Some(tag) = &e.tag {
                         self.add_source_mapping(expr.loc);
-                        // Optional chains are forbidden in template tags
-                        let is_optional_chain = match &tag.expr.data {
-                            ExprData::EDot(d) => d.optional_chain.is_some(),
-                            ExprData::EIndex(i) => i.optional_chain.is_some(),
-                            ExprData::ECall(c) => c.optional_chain.is_some(),
-                            _ => false,
-                        };
-                        if is_optional_chain {
+                        if is_optional_chain(&tag.expr) {
+                            // "(a?.b)`x`" must not become "a?.b`x`", which does not parse
                             self.print(b"(");
                             self.print_expr(tag.expr, Level::Lowest, ExprFlag::none());
                             self.print(b")");
                         } else {
-                            self.print_callee(tag.expr, ExprFlag::none());
+                            // "new (a()`x`)()" must not become "new a()`x`()", which constructs "a"
+                            self.print_callee(tag.expr, flags & ExprFlag::ForbidCall);
                         }
                     } else {
                         self.add_source_mapping(expr.loc);
