@@ -2745,7 +2745,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     //
                     // What a statement holds is there for its value alone, whatever it is.
                     *expr = match result.data {
-                        js_ast::ExprData::ECall(call) => self
+                        js_ast::ExprData::ECall(call) if !mutant(7) => self
                             .maybe_inline_iife(result.loc, &call)
                             .unwrap_or(result),
                         _ => result,
@@ -3056,14 +3056,15 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         // would a name in a "with" statement. Under "typeof" a name that
                         // nothing declares would no longer throw.
                         if matches!(done, Substitution::Success(_))
+                            && !mutant(26)
                             && let Some(value) = self.maybe_inline_iife(expr.loc, &e)
-                            && !value.has_value_for_this_in_call()
+                            && (!value.has_value_for_this_in_call() || mutant(16))
                             && !matches!(
                                 value.data,
                                 js_ast::ExprData::EIdentifier(id)
-                                    if id.must_keep_due_to_with_stmt()
-                                        || self.symbols[id.ref_.inner_index() as usize].kind
-                                            == js_ast::symbol::Kind::Unbound
+                                    if (id.must_keep_due_to_with_stmt() && !mutant(17))
+                                        || (self.symbols[id.ref_.inner_index() as usize].kind
+                                            == js_ast::symbol::Kind::Unbound && !mutant(18))
                             )
                         {
                             return Substitution::Success(value);
@@ -3219,7 +3220,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
     /// is on for every file that Bun runs, where the function is a frame of a
     /// stack trace and a part of what `Function.prototype.toString()` prints.
     pub(crate) fn maybe_inline_iife(&mut self, loc: bun_ast::Loc, call: &E::Call) -> Option<Expr> {
-        if !self.options.bundle {
+        if !self.options.bundle && !mutant(1) {
             return None;
         }
 
@@ -3227,7 +3228,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         // the start of an optional chain, and without the call the rest of the chain
         // would have no start. Where the function is written in place the parser has
         // already made a plain call of it.
-        if call.args.len_u32() != 0 || call.optional_chain.is_some() {
+        if (call.args.len_u32() != 0 && !mutant(2)) || (call.optional_chain.is_some() && !mutant(3)) {
             return None;
         }
 
@@ -3238,13 +3239,13 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         let js_ast::ExprData::EArrow(arrow) = call.target.data else {
             return None;
         };
-        if arrow.args.len() != 0 || arrow.is_async {
+        if (arrow.args.len() != 0 && !mutant(4)) || (arrow.is_async && !mutant(5)) {
             return None;
         }
 
         // An arrow function is where the "var" of a sloppy direct "eval" in its
         // body goes. Without the function it would go to the function around it.
-        if self.current_scope.contains_direct_eval {
+        if self.current_scope.contains_direct_eval && !mutant(6) {
             return None;
         }
 
@@ -3278,14 +3279,14 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         // A function or a class that has no name takes one from where it is written:
         // "const f = (() => () => {})()" leaves it without one, "const f = () => {}"
         // names it "f".
-        if value.is_anonymous_named() {
+        if value.is_anonymous_named() && !mutant(8) {
             return None;
         }
 
         // An optional chain ends where the function returns. "new (() => a?.b)()()"
         // must not become "new a?.b()", and the folds of "[a?.b][0]" and
         // "({ f: a?.b }).f" leave one where it is for the same reason.
-        if !value.can_be_inlined_from_property_access() {
+        if !value.can_be_inlined_from_property_access() && !mutant(9) {
             return None;
         }
 
@@ -3301,6 +3302,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         // the value itself is already pure.
         if call.can_be_unwrapped_if_unused == E::CallUnwrap::Never
             || self.expr_can_be_removed_if_unused(&value)
+            || mutant(10)
         {
             return Some(value);
         }
@@ -10010,4 +10012,9 @@ fn record_destructured_aliases(
         .expect("oom");
     }
     Some(rest_ref)
+}
+
+/// MUTATION TESTING ONLY: "MUT=<n>" in the environment turns off the guard with that number.
+pub(crate) fn mutant(n: u32) -> bool {
+    std::env::var("MUT").ok().and_then(|v| v.parse::<u32>().ok()) == Some(n)
 }

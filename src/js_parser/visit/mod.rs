@@ -611,12 +611,12 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 // single "return": `minify_syntax` is on for every file that Bun
                 // runs, and there this is a part of what
                 // `Function.prototype.toString()` prints.
-                if self.options.features.minify_syntax
-                    && self.options.bundle
-                    && kind == LocalKind::KLet
-                    && matches!(decl.binding.data, BData::BIdentifier(_))
+                if (self.options.features.minify_syntax || crate::p::mutant(29))
+                    && (self.options.bundle || crate::p::mutant(20))
+                    && (kind == LocalKind::KLet || crate::p::mutant(21))
+                    && (matches!(decl.binding.data, BData::BIdentifier(_)) || crate::p::mutant(22))
                     && matches!(decl.value, Some(value) if matches!(value.data, ExprData::EUndefined(_)))
-                    && !(is_export && self.enclosing_namespace_arg_ref.is_some())
+                    && (!(is_export && self.enclosing_namespace_arg_ref.is_some()) || crate::p::mutant(24))
                 {
                     decl.value = None;
                 }
@@ -2004,7 +2004,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     let last: &mut Decl = &mut local.decls.slice_mut()[last_idx];
                     let replacement = match last.value {
                         Some(value) => value,
-                        None if p.options.bundle => Expr {
+                        None if p.options.bundle || crate::p::mutant(25) => Expr {
                             data: ExprData::EUndefined(E::Undefined {}),
                             loc: last.binding.loc,
                         },
@@ -2059,7 +2059,8 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 // substitution can leave something that is no longer needed:
                 // "const y = () => { x() }; y()" => "(() => { x() })()" => "void x()" => "x()"
                 if substituted
-                    && p.options.bundle
+                    && (p.options.bundle || crate::p::mutant(19))
+                    && !crate::p::mutant(27)
                     && let StmtData::SExpr(mut s_expr) = stmt.data
                 {
                     match SideEffects::simplify_unused_expr(p, s_expr.value) {

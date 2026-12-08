@@ -2146,8 +2146,8 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         // "(() => x)()" => "x"
         //
         // "delete (() => a.b)()" deletes nothing, so that one is left alone.
-        if p.options.features.minify_syntax
-            && used_as != UsedAs::DeleteTarget
+        if (p.options.features.minify_syntax || crate::p::mutant(28))
+            && (used_as != UsedAs::DeleteTarget || crate::p::mutant(11))
             && let Some(value) = p.maybe_inline_iife(expr.loc, &e_)
         {
             // A name that a "with" statement may answer is called on its object:
@@ -2158,7 +2158,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             );
             match used_as {
                 // "(() => a.b)()()" => "(0, a.b)()"
-                UsedAs::CallTarget if value.has_value_for_this_in_call() => {
+                UsedAs::CallTarget if value.has_value_for_this_in_call() && !crate::p::mutant(12) => {
                     *e = p
                         .new_expr(E::Number::new(0.0), value.loc)
                         .join_with_comma(value);
@@ -2168,8 +2168,10 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 // statement makes "b()" of it, and a visit of "(0, a.b)`x`" makes
                 // "a.b`x`", and an expression that a single-use variable has been
                 // moved into is visited again.
-                UsedAs::CallTarget if is_name_in_with => {}
-                UsedAs::TemplateTag if is_name_in_with || value.has_value_for_this_in_call() => {}
+                UsedAs::CallTarget if is_name_in_with && !crate::p::mutant(13) => {}
+                UsedAs::TemplateTag
+                    if (is_name_in_with && !crate::p::mutant(14))
+                        || (value.has_value_for_this_in_call() && !crate::p::mutant(15)) => {}
                 _ => {
                     *e = value;
                     return;
