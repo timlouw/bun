@@ -4303,7 +4303,7 @@ console.log(resolve.length)
     expectPrinted_("new (a()`x`.b)()", "new (a())`x`.b");
     expectPrinted_("new (a()`x``y`)()", "new (a())`x``y`");
     expectPrinted_("new (a()()`x`)()", "new (a()())`x`");
-    expectPrinted_("new (new (a()`x`))()", "new new (a())`x`");
+    expectPrinted_("new (new (a()`x`))()", "new new (a())`x`()");
     expectPrinted_('new (import("b")`x`)()', 'new (import("b"))`x`');
 
     // A call after the template was in parentheses already
