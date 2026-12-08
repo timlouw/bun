@@ -2238,6 +2238,17 @@ describe("bundler", () => {
     },
   });
 
+  itBundled("minify/LetUndefinedKeptWhenNotMinifying", {
+    files: {
+      "/entry.js": /* js */ `
+        export function written() { let a = undefined; return () => a; }
+      `,
+    },
+    onAfterBundle(api) {
+      expect(api.readFile("/out.js")).toContain("let a = undefined;");
+    },
+  });
+
   // A single-use `let` is substituted into whichever child of the next
   // expression reads it. `a` is used where the substitution must happen;
   // `keep` where a side effect in between must block it.
@@ -2551,6 +2562,17 @@ describe("bundler", () => {
       expect(code).toContain("(() => a)()");
       expect(code).toMatch(/\(\(\) => \{\s*a\(\);?\s*\}\)\(\)/);
       expect(code).toContain("!1;");
+    },
+  });
+
+  itBundled("minify/CalledArrowKeptWhenNotMinifying", {
+    files: {
+      "/entry.js": /* js */ `
+        export const direct = (a) => (() => a)();
+      `,
+    },
+    onAfterBundle(api) {
+      expect(api.readFile("/out.js")).toContain("(() => a)()");
     },
   });
 
