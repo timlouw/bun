@@ -3045,6 +3045,23 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         replacement,
                         replacement_can_be_removed,
                     ) {
+                        // "const y = () => x(); y()" => "(() => x())()" => "x()"
+                        //
+                        // There is no telling here how the call is used. As a call target
+                        // or a template tag a property access would pass "this", and under
+                        // "typeof" a name that nothing declares would no longer throw.
+                        if matches!(done, Substitution::Success(_))
+                            && let Some(value) = self.maybe_inline_iife(expr.loc, &e)
+                            && !value.has_value_for_this_in_call()
+                            && !matches!(
+                                value.data,
+                                js_ast::ExprData::EIdentifier(id)
+                                    if self.symbols[id.ref_.inner_index() as usize].kind
+                                        == js_ast::symbol::Kind::Unbound
+                            )
+                        {
+                            return Substitution::Success(value);
+                        }
                         return done;
                     }
 
@@ -3194,6 +3211,76 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 Some(Substitution::Failure(parent))
             }
         }
+    }
+
+    /// "(() => x)()" => "x"
+    pub(crate) fn maybe_inline_iife(&mut self, loc: bun_ast::Loc, call: &E::Call) -> Option<Expr> {
+        // "(() => x)?.().y" leaves a chain without its start. Nobody writes that.
+        if call.args.len_u32() != 0 || call.optional_chain.is_some() {
+            return None;
+        }
+
+        // Note: Do not inline async arrow functions as they are not IIFEs. In
+        // particular, they are not necessarily invoked immediately, and any
+        // exceptions involved in their evaluation will be swallowed without
+        // bubbling up to the surrounding context.
+        let js_ast::ExprData::EArrow(arrow) = call.target.data else {
+            return None;
+        };
+        if arrow.args.len() != 0 || arrow.is_async {
+            return None;
+        }
+
+        // An arrow function is where the "var" of a sloppy direct "eval" in its
+        // body goes. Without the function it would go to the function around it.
+        if self.current_scope.contains_direct_eval {
+            return None;
+        }
+
+        let value = match arrow.body.stmts.slice() {
+            // "(() => {})()" => "void 0"
+            [] => return Some(self.new_expr(E::Undefined {}, loc)),
+
+            [stmt] => match stmt.data {
+                // "(() => { return })()" => "void 0"
+                // "(() => { return 123 })()" => "123"
+                js_ast::StmtData::SReturn(ret) => ret
+                    .value
+                    .unwrap_or_else(|| self.new_expr(E::Undefined {}, stmt.loc)),
+
+                // "(() => { x })()" => "void x"
+                js_ast::StmtData::SExpr(s) => self.new_expr(
+                    E::Unary {
+                        op: js_ast::OpCode::UnVoid,
+                        value: s.value,
+                        flags: E::UnaryFlags::empty(),
+                    },
+                    s.value.loc,
+                ),
+
+                _ => return None,
+            },
+
+            _ => return None,
+        };
+
+        // Be careful about "/* @__PURE__ */" comments:
+        //
+        //   OK:  "(() => x)()"                 => "x"
+        //   BAD: "/* @__PURE__ */ (() => x)()" => "x"
+        //
+        // The comment indicates that the function body is eligible for
+        // dead code elimination. Since we don't have a direct AST node
+        // for that, we can't currently unwrap that and preserve the
+        // intent. So if it does have a pure comment, only remove it if
+        // the value itself is already pure.
+        if call.can_be_unwrapped_if_unused == E::CallUnwrap::Never
+            || self.expr_can_be_removed_if_unused(&value)
+        {
+            return Some(value);
+        }
+
+        None
     }
 
     pub(crate) fn prepare_for_visit_pass(&mut self) -> Result<(), crate::Error> {

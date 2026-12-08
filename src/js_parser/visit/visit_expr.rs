@@ -2155,6 +2155,23 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             }
         }
 
+        // "(() => x)()" => "x"
+        //
+        // "delete (() => a.b)()" deletes nothing, so that one is left alone.
+        if p.options.features.minify_syntax
+            && used_as != UsedAs::DeleteTarget
+            && let Some(value) = p.maybe_inline_iife(expr.loc, &e_)
+        {
+            // "(() => a.b)()()" => "(0, a.b)()"
+            *e = if used_as.is_callee() && value.has_value_for_this_in_call() {
+                p.new_expr(E::Number::new(0.0), value.loc)
+                    .join_with_comma(value)
+            } else {
+                value
+            };
+            return;
+        }
+
         if let Some(arguments) = import_meta_glob {
             p.expand_import_meta_glob(e, arguments, used_as == UsedAs::ObjectKeysArgument);
             return;

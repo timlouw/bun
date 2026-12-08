@@ -207,7 +207,9 @@ describe("Bun.Transpiler", () => {
       ts.expectPrintedMin_("x = ({f: obj.m}).f()", "x = { f: obj.m }.f()");
       ts.expectPrintedMin_("x = ({f: obj.m}).f`z`", "x = { f: obj.m }.f`z`");
       ts.expectPrintedMin_("x = ({f: y}).f`z`", "x = { f: y }.f`z`");
-      ts.expectPrintedMin_("x = [() => y][0]()", "x = (() => y)()");
+      // The arrow function is then called where it is written, and goes away.
+      ts.expectPrintedMin_("x = [() => y][0]()", "x = y");
+      ts.expectPrintedMin_("x = [(a) => y][0]()", "x = ((a) => y)()");
 
       // `[x][0] = v` writes into the temporary, not `x`. Same for `"s"[n]`.
       ts.expectPrintedMin_("[obj.p][0] = 5", "[obj.p][0] = 5");
@@ -4982,6 +4984,92 @@ console.log(foo, array);
       check("let x = arg0; return x`y`", "return arg0`y`;");
       check("let x = arg0; return arg1`${x}`", "return arg1`${arg0}`;");
       check("let x = arg0.method; return `${x}`", "return `${arg0.method}`;");
+    });
+
+    it("unwraps an arrow function that is called where it is written", () => {
+      const top = (input, output) => {
+        expect(transpilerMinifySyntax.transformSync(input, "js").trim().replaceAll(/\s+/g, " ")).toBe(output);
+      };
+      const check = (input, output) => {
+        expect(
+          transpilerMinifySyntax
+            .transformSync(`function foo(arg0, arg1) { ${input} }`, "js")
+            .trim()
+            .replaceAll(/\s+/g, " "),
+        ).toBe(`function foo(arg0, arg1) { ${output} }`.replace("{  }", "{}"));
+      };
+
+      // The cases of esbuild's TestMangleIIFE
+      top("var a = (() => {})()", "var a = void 0;");
+      top("(() => a)()", "a;");
+      top("(() => a())()", "a();");
+      top("(() => { a() })()", "a();");
+      top("(() => { return a() })()", "a();");
+      top("(() => {})()", "");
+      top("(() => { let b = a; b() })()", "a();");
+      top("(() => { let b = a; return b() })()", "a();");
+      top("(() => x)()", "x;");
+      top("(() => { return x })()", "x;");
+      top("(() => { x })()", "x;");
+      check("return (() => arg0)()", "return arg0;");
+      check("return (() => { return arg0 })()", "return arg0;");
+      check("return (() => { arg0() })()", "return void arg0();");
+      top("/* @__PURE__ */ (() => x)()", "");
+      top("/* @__PURE__ */ (() => x)(y, z)", "y, z;");
+      top("let x = () => { let y = () => z(); y() }", "let x = () => { z(); };");
+      top("let x = () => { let y = () => { z() }; y() }", "let x = () => { z(); };");
+      top(
+        "let x = () => { let y = () => { z() }; let x = y(); foo(x) }",
+        "let x = () => { let x = void z(); foo(x); };",
+      );
+
+      // A function that is not called at once, or that is handed something
+      top("(async () => { a() })()", "(async () => { a(); })();");
+      top("(function() { a() })()", "(function() { a(); })();");
+      check("return ((a) => a)()", "return ((a) => a)();");
+      check("return ((...a) => a)()", "return ((...a) => a)();");
+      check("return ((a = 1) => a)()", "return ((a = 1) => a)();");
+      check("return (() => arg0)(arg1)", "return (() => arg0)(arg1);");
+      check("let y = async () => arg0; return y()", "return (async () => arg0)();");
+      check("let y = () => arg0; return y(arg1)", "return (() => arg0)(arg1);");
+
+      // What an arrow function takes from around it stays what it was
+      check("return (() => this)()", "return this;");
+      check("return (() => arguments)()", "return arguments;");
+      check("return (() => new.target)()", "return new.target;");
+
+      // A call marked as pure keeps its function unless the value is pure too
+      top("y = /* @__PURE__ */ (() => x())()", "y = (() => x())();");
+      check("return /* @__PURE__ */ (() => arg0)()", "return arg0;");
+
+      // The value must not become a reference where the call was none
+      check("return (() => arg0.method)()()", "return (0, arg0.method)();");
+      check("return (() => arg0[arg1])()()", "return (0, arg0[arg1])();");
+      check("return (() => arg0.method)()`x`", "return (0, arg0.method)`x`;");
+      check("return (() => arg0)()()", "return arg0();");
+      check("return (() => arg0.method)().call(arg1)", "return arg0.method.call(arg1);");
+      check("return delete (() => arg0.prop)()", "return delete (() => arg0.prop)();");
+      check("return typeof (() => unbound)()", "return typeof (0, unbound);");
+      check("return typeof (() => arg0)()", "return typeof arg0;");
+      check("return (() => eval)()(arg0)", "return (0, eval)(arg0);");
+      check("return new ((() => arg0())())()", "return new (arg0());");
+      check("return (() => arg0?.a)().b", "return (arg0?.a).b;");
+
+      // The "var" of a sloppy direct eval belongs to the arrow function
+      check("(() => eval('var x = 1'))(); return typeof x", '(() => eval("var x = 1"))(); return typeof x;');
+      check("eval(arg0); return (() => arg1)()", "eval(arg0); return (() => arg1)();");
+      check("return (() => { 'use strict'; return arg0 })()", 'return (() => { "use strict"; return arg0; })();');
+
+      // After a single-use function has moved to its call
+      check("let y = () => arg0(); return y()", "return arg0();");
+      check("let y = () => arg0; return y()", "return arg0;");
+      check("let y = () => { arg0() }; y()", "arg0();");
+      check("let y = () => { arg0() }; y(); return 1", "arg0(); return 1;");
+      check("let y = () => {}; y()", "");
+      check("let y = () => arg0.method; return y()()", "return (() => arg0.method)()();");
+      check("let y = () => arg0.method; return y()`x`", "return (() => arg0.method)()`x`;");
+      check("let y = () => unbound; return y()", "return (() => unbound)();");
+      check("let y = () => arg0.method; return typeof y()", "return typeof arg0.method;");
     });
 
     it("constant folding", () => {

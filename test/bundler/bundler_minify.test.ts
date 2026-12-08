@@ -2237,6 +2237,73 @@ describe("bundler", () => {
     run: { stdout: "20 undefined" },
   });
 
+  // An arrow function that is called where it is written goes away, and what it
+  // returned stands where the call stood. There the value must stay a value: no
+  // `this` for a call of it, nothing to delete, and no name that `typeof` forgives.
+  itBundled("minify/ImmediatelyInvokedArrowKeepsBehavior", {
+    files: {
+      "/entry.js": /* js */ `
+        const o = { p: 1, m() { return this === undefined ? "undefined" : this === o ? "o" : typeof this; } };
+        const log = [];
+        const cases = {
+          callee() { return [(() => o.m)()(), (() => o["m"])()(), (() => o.m)()\`x\`, (() => { return o.m; })()()].join(); },
+          deleted() { const d = { p: 1 }; return [delete (() => d.p)(), "p" in d].join(); },
+          typeofOfNoName() { try { return typeof (() => nothingDeclaresThis)(); } catch (e) { return e.constructor.name; } },
+          typeofAfterSubstitution() { try { const y = () => nothingDeclaresThis; return typeof y(); } catch (e) { return e.constructor.name; } },
+          indirectEval() { var local = "local"; return (() => eval)()("typeof local"); },
+          calleeAfterSubstitution() { const y = () => o.m; return y()(); },
+          tagAfterSubstitution() { const y = () => o.m; return y()\`x\`; },
+          statement() { const y = () => { log.push("ran"); }; y(); return log.length; },
+          thisAndArguments() { return [(() => this)() === this, (() => arguments)().length].join(); },
+          constructed() { class A { constructor() { this.v = 1; } } const f = () => A; return [new ((() => A)())().v, new ((() => f())())().v].join(); },
+          chainEnds() { const a = null; try { return (() => a?.b)().c; } catch (e) { return e.constructor.name; } },
+          notAtOnce() { return (async () => 1)() instanceof Promise; },
+          handedSomething() { return [((a) => a)(), ((...r) => r.length)(), (() => 7)(8)].join(); },
+          nested() { return (() => (() => (() => 3)())())(); },
+          counted() { let n = 0; (() => { n++; })(); (() => n++)(); (() => {})(); return n; },
+          returnsNothing() { return String((() => { log.length; })()); },
+          inOrder() { const out = []; out.push(1); (() => { out.push(2); })(); out.push(3); return out.join(""); },
+          thrown() { try { (() => { throw new Error("x"); })(); } catch (e) { return e.message; } },
+          pure() { let n = 0; const v = /* @__PURE__ */ (() => ++n)(); return [v, n].join(); },
+        };
+        for (const [name, run] of Object.entries(cases)) console.log(name, run.call({}, 1));
+      `,
+    },
+    minifySyntax: true,
+    run: {
+      stdout: [
+        "callee undefined,undefined,undefined,undefined",
+        "deleted true,true",
+        "typeofOfNoName ReferenceError",
+        "typeofAfterSubstitution ReferenceError",
+        "indirectEval undefined",
+        "calleeAfterSubstitution undefined",
+        "tagAfterSubstitution undefined",
+        "statement 1",
+        "thisAndArguments true,1",
+        "constructed 1,1",
+        "chainEnds TypeError",
+        "notAtOnce true",
+        "handedSomething ,0,7",
+        "nested 3",
+        "counted 2",
+        "returnsNothing undefined",
+        "inOrder 123",
+        "thrown x",
+        "pure 1,1",
+      ].join("\n"),
+    },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      // The ones that can go are gone.
+      expect(code).not.toContain("(() => 3)");
+      expect(code).not.toContain("out.push(2);\n    })()");
+      // The ones that must stay are there.
+      expect(code).toContain("delete (() => d.p)()");
+      expect(code).toContain("(0, o.m)");
+    },
+  });
+
   // Every top-level statement of /esm.js hoists, so it gets no `init_esm()`
   // wrapper and `require("./esm.js")` prints as `__toCommonJS(exports_esm)`
   // alone: the first token after whichever keyword comes before it.
