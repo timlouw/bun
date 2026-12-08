@@ -5056,6 +5056,13 @@ console.log(foo, array);
       check("return new ((() => arg0())())()", "return new (arg0());");
       check("return (() => arg0?.a)().b", "return (arg0?.a).b;");
 
+      // A function or a class without a name would take one from where it is written
+      check("let x = (() => () => arg0)(); x()", "let x = (() => () => arg0)(); x();");
+      check("return (() => () => arg0)()", "return (() => () => arg0)();");
+      check("return (() => function() {})()", "return (() => function() {})();");
+      check("return (() => function foo() {})()", "return function foo() {};");
+      check("return (() => (0, () => arg0))()", "return (() => () => arg0)();");
+
       // The "var" of a sloppy direct eval belongs to the arrow function
       check("(() => eval('var x = 1'))(); return typeof x", '(() => eval("var x = 1"))(); return typeof x;');
       check("eval(arg0); return (() => arg1)()", "eval(arg0); return (() => arg1)();");
