@@ -589,6 +589,34 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         },
                     },
                 );
+
+                // Initializing to undefined is implicit, but be careful to not
+                // accidentally cause a syntax error or behavior change by removing
+                // the value
+                //
+                // Good:
+                //   "let a = undefined;" => "let a;"
+                //
+                // Bad (a syntax error):
+                //   "let {} = undefined;" => "let {};"
+                //
+                // Bad (a behavior change):
+                //   "a = 123; var a = undefined;" => "a = 123; var a;"
+                //
+                // An exported member of a namespace is assigned to the namespace
+                // object, and without a value the property would not exist.
+                //
+                // In the REPL a declaration at the top level becomes a "var" that
+                // a later line can declare again, and its value an assignment.
+                if self.options.features.minify_syntax
+                    && kind == LocalKind::KLet
+                    && matches!(decl.binding.data, BData::BIdentifier(_))
+                    && matches!(decl.value, Some(value) if matches!(value.data, ExprData::EUndefined(_)))
+                    && !(is_export && self.enclosing_namespace_arg_ref.is_some())
+                    && !self.options.repl_mode
+                {
+                    decl.value = None;
+                }
             } else if can_replace_exports {
                 if let BData::BIdentifier(id) = decl.binding.data {
                     let id_ref = id.r#ref;

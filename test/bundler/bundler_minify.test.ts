@@ -2304,6 +2304,37 @@ describe("bundler", () => {
     },
   });
 
+  // A `let` starts out undefined, so the value need not be written. A `var`
+  // keeps what it had when the declaration runs again, and so keeps its value.
+  itBundled("minify/LetStartsUndefined", {
+    files: {
+      "/entry.js": /* js */ `
+        function lets() {
+          const seen = [];
+          for (let i = 0; i < 3; i++) { let c = undefined; seen.push(c); c = i; seen.push(c); }
+          return seen.join();
+        }
+        function vars() {
+          const seen = [];
+          for (let i = 0; i < 3; i++) { var c = undefined; seen.push(c); c = i; seen.push(c); }
+          return seen.join();
+        }
+        function readOnce(f) { let x; return f(x); }
+        function laterCase(n) { switch (n) { case 0: let z = undefined; case 1: try { return String(z); } catch (e) { return e.constructor.name; } } }
+        console.log(lets());
+        console.log(vars());
+        console.log(readOnce(String), laterCase(0), laterCase(1));
+      `,
+    },
+    minifySyntax: true,
+    run: { stdout: ",0,,1,,2\n,0,,1,,2\nundefined undefined ReferenceError" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("let c;");
+      expect(code).toContain("var c = void 0");
+    },
+  });
+
   // Every top-level statement of /esm.js hoists, so it gets no `init_esm()`
   // wrapper and `require("./esm.js")` prints as `__toCommonJS(exports_esm)`
   // alone: the first token after whichever keyword comes before it.
