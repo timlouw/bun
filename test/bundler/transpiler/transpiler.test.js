@@ -200,6 +200,13 @@ describe("Bun.Transpiler", () => {
       ts.expectPrintedMin_("x = [obj[m]][0]()", "x = (0, obj[m])()");
       ts.expectPrintedMin_("x = [obj.m][0]", "x = obj.m");
       ts.expectPrintedMin_("x = [y][0]()", "x = y()");
+      // A template tag is called too.
+      ts.expectPrintedMin_("x = [obj.m][0]`z`", "x = (0, obj.m)`z`");
+      ts.expectPrintedMin_("x = [obj[m]][0]`z`", "x = (0, obj[m])`z`");
+      ts.expectPrintedMin_("x = [y][0]`z`", "x = y`z`");
+      ts.expectPrintedMin_("x = ({f: obj.m}).f()", "x = { f: obj.m }.f()");
+      ts.expectPrintedMin_("x = ({f: obj.m}).f`z`", "x = { f: obj.m }.f`z`");
+      ts.expectPrintedMin_("x = ({f: y}).f`z`", "x = { f: y }.f`z`");
       ts.expectPrintedMin_("x = [() => y][0]()", "x = (() => y)()");
 
       // `[x][0] = v` writes into the temporary, not `x`. Same for `"s"[n]`.
@@ -230,6 +237,8 @@ describe("Bun.Transpiler", () => {
         check("chain pure", () => [[0, /* @__PURE__ */ a?.()]][0]?.[1].c, "TypeError");
         var obj = { n: "obj", m() { return this === obj; } };
         check("this",       () => [obj.m][0](), "=> false");
+        check("this tag",   () => [obj.m][0]\`x\`, "=> false");
+        check("this obj",   () => ({ f: obj.m }).f\`x\`, "=> false");
         var o2 = { p: 1 };
         check("assign",     () => ([o2.p][0] = 5, o2.p), "=> 1");
         var ab = { b: class {} };
@@ -252,8 +261,79 @@ describe("Bun.Transpiler", () => {
         "chain cont: ok",
         "chain pure: ok",
         "this: ok",
+        "this tag: ok",
+        "this obj: ok",
         "assign: ok",
         "new obj: ok",
+      ]);
+      expect(exitCode).toBe(0);
+    });
+    it("preserves `this` of a call target or template tag that folds to a property access", async () => {
+      const src = `
+        var seen = [];
+        var obj = { m() { seen.push(this === undefined ? "undefined" : this === obj ? "obj" : "other"); return 1; } };
+        obj.n = obj.m;
+        function pure() {}
+        function check(label, fn) {
+          seen.length = 0;
+          fn();
+          console.log(label + ": " + (seen.join() === "undefined" ? "ok" : seen.join()));
+        }
+        check("comma ()",         () => (0, obj.m)());
+        check("comma tag",        () => (0, obj.m)\`x\`);
+        check("comma tag \${}",    () => (0, obj.m)\`\${1}\`);
+        check("comma [] tag",     () => (0, obj["m"])\`x\`);
+        check("commas tag",       () => (1, 2, obj.m)\`x\`);
+        check("pure comma ()",    () => (/* @__PURE__ */ pure(), obj.m)());
+        check("pure comma tag",   () => (/* @__PURE__ */ pure(), obj.m)\`x\`);
+        check("pure commas ()",   () => (0, /* @__PURE__ */ pure(), obj.m)());
+        check("|| ()",            () => (0 || obj.m)());
+        check("|| tag",           () => (0 || obj.m)\`x\`);
+        check("&& ()",            () => (1 && obj.m)());
+        check("&& tag",           () => (1 && obj.m)\`x\`);
+        check("?? ()",            () => (null ?? obj.m)());
+        check("?? tag",           () => (null ?? obj.m)\`x\`);
+        check("?: ()",            () => (1 ? obj.m : obj.n)());
+        check("?: tag",           () => (1 ? obj.m : obj.n)\`x\`);
+        check("?: else ()",       () => (0 ? obj.n : obj.m)());
+        check("?: else tag",      () => (0 ? obj.n : obj.m)\`x\`);
+        check("typeof ?: ()",     () => (typeof pure ? obj.m : obj.n)());
+        check("typeof ?: tag",    () => (typeof pure ? obj.m : obj.n)\`x\`);
+        check("single use ()",    () => { const f = obj.m; return f(); });
+        check("single use tag",   () => { const f = obj.m; return f\`x\`; });
+        check("substituted tag",  () => { const v = pure(); return (0, obj.m)\`\${v}\`; });
+      `;
+      await using proc = Bun.spawn({
+        cmd: [bunExe(), "-e", src],
+        env: bunEnv,
+        stderr: "pipe",
+      });
+      const [stdout, stderr, exitCode] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
+      expect(stderr).toBe("");
+      expect(stdout.trim().split("\n")).toEqual([
+        "comma (): ok",
+        "comma tag: ok",
+        "comma tag ${}: ok",
+        "comma [] tag: ok",
+        "commas tag: ok",
+        "pure comma (): ok",
+        "pure comma tag: ok",
+        "pure commas (): ok",
+        "|| (): ok",
+        "|| tag: ok",
+        "&& (): ok",
+        "&& tag: ok",
+        "?? (): ok",
+        "?? tag: ok",
+        "?: (): ok",
+        "?: tag: ok",
+        "?: else (): ok",
+        "?: else tag: ok",
+        "typeof ?: (): ok",
+        "typeof ?: tag: ok",
+        "single use (): ok",
+        "single use tag: ok",
+        "substituted tag: ok",
       ]);
       expect(exitCode).toBe(0);
     });
@@ -4826,17 +4906,82 @@ console.log(foo, array);
       expectPrinted("(0, obj?.method)()", "(0, obj?.method)()");
       expectPrinted("(0, obj?.[key])()", "(0, obj?.[key])()");
 
+      // ...and when used as the tag of a template
+      expectPrinted("(0, obj.method)`x`", "(0, obj.method)`x`");
+      expectPrinted("(0, obj[key])`x`", "(0, obj[key])`x`");
+      expectPrinted("(0, obj?.method)`x`", "(0, obj?.method)`x`");
+      expectPrinted("(1, 2, obj.method)`x`", "(0, obj.method)`x`");
+
       // Side effects should still be preserved in call context
       expectPrinted("(sideEffect(), obj.method)()", "(sideEffect(), obj.method)()");
+      expectPrinted("(sideEffect(), obj.method)`x`", "(sideEffect(), obj.method)`x`");
+
+      // An operand that is dropped can contain a call of its own
+      expectPrinted("(/* @__PURE__ */ pure(), obj.method)()", "(0, obj.method)()");
+      expectPrinted("(/* @__PURE__ */ pure(), obj.method)`x`", "(0, obj.method)`x`");
+      expectPrinted("(0, /* @__PURE__ */ pure(), obj.method)()", "(0, obj.method)()");
 
       // Non-method calls should still be optimized even in call context
       expectPrinted("(0, func)()", "func()");
       expectPrinted("(0, getValue())()", "getValue()()");
 
+      expectPrinted("(0, func)`x`", "func`x`");
+
       // Non-call target with function call as second value should be optimized
       expectPrinted("(0, obj.method)", "obj.method");
       expectPrinted("(0, obj[key])", "obj[key]");
       expectPrinted("(0, func())", "func()");
+    });
+
+    it("a call target or template tag that folds to a property access keeps `this` undefined", () => {
+      const expectPrinted = (code, out) => {
+        expect(parsed(code, true, true, transpilerMinifySyntax)).toBe(out);
+      };
+
+      expectPrinted("(0 || obj.method)()", "(0, obj.method)()");
+      expectPrinted("(0 || obj.method)`x`", "(0, obj.method)`x`");
+      expectPrinted("(1 && obj.method)()", "(0, obj.method)()");
+      expectPrinted("(1 && obj.method)`x`", "(0, obj.method)`x`");
+      expectPrinted("(null ?? obj.method)()", "(0, obj.method)()");
+      expectPrinted("(null ?? obj.method)`x`", "(0, obj.method)`x`");
+      expectPrinted("(undefined ?? obj[key])`x`", "(0, obj[key])`x`");
+
+      expectPrinted("(1 ? obj.method : other)()", "(0, obj.method)()");
+      expectPrinted("(1 ? obj.method : other)`x`", "(0, obj.method)`x`");
+      expectPrinted("(0 ? other : obj.method)()", "(0, obj.method)()");
+      expectPrinted("(0 ? other : obj.method)`x`", "(0, obj.method)`x`");
+      // The test is always truthy, and all of it can be dropped.
+      expectPrinted("(typeof x ? obj.method : other)()", "(0, obj.method)()");
+      expectPrinted("(typeof x ? obj.method : other)`x`", "(0, obj.method)`x`");
+      expectPrinted("(typeof x ? other : obj.method)()", "other()");
+      // What is left of the test already keeps the property access from being the callee.
+      expectPrinted("((sideEffect(), 1) ? obj.method : other)()", "(sideEffect(), obj.method)()");
+      expectPrinted("((sideEffect(), 1) ? obj.method : other)`x`", "(sideEffect(), obj.method)`x`");
+
+      // Nothing to preserve when the result isn't a property access, or isn't called.
+      expectPrinted("(0 || func)`x`", "func`x`");
+      expectPrinted("(1 ? func : other)`x`", "func`x`");
+      expectPrinted("(1 ? obj.method : other)", "obj.method");
+      expectPrinted("`${(0, obj.method)}`", "`${obj.method}`");
+      expectPrinted("func`${(0, obj.method)}`", "func`${obj.method}`");
+    });
+
+    it("does not inline a single-use property access into a template tag", () => {
+      const check = (input, output) => {
+        expect(
+          transpilerMinifySyntax
+            .transformSync(`function foo(arg0, arg1) { ${input} }`, "js")
+            .trim()
+            .replaceAll(/\s+/g, " "),
+        ).toBe(`function foo(arg0, arg1) { ${output} }`);
+      };
+
+      check("let x = arg0.method; return x`y`", "let x = arg0.method; return x`y`;");
+      check("let x = arg0[arg1]; return x`y`", "let x = arg0[arg1]; return x`y`;");
+      check("let x = arg0.method; return x()", "let x = arg0.method; return x();");
+      check("let x = arg0; return x`y`", "return arg0`y`;");
+      check("let x = arg0; return arg1`${x}`", "return arg1`${arg0}`;");
+      check("let x = arg0.method; return `${x}`", "return `${arg0.method}`;");
     });
 
     it("constant folding", () => {

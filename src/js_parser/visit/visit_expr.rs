@@ -72,7 +72,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             Tag::EIdentifier => Self::e_identifier(self, e, used_as),
             Tag::EJsxElement => Self::e_jsx_element(self, e),
             Tag::ETemplate => Self::e_template(self, e),
-            Tag::EBinary => Self::e_binary(self, e),
+            Tag::EBinary => Self::e_binary(self, e, used_as),
             Tag::EIndex => Self::e_index(self, e, used_as),
             Tag::EUnary => Self::e_unary(self, e),
             Tag::EDot => Self::e_dot(self, e, used_as),
@@ -832,7 +832,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         }
     }
 
-    fn e_binary(p: &mut Self, e: &mut Expr) {
+    fn e_binary(p: &mut Self, e: &mut Expr, used_as: UsedAs) {
         let expr = *e;
         use crate::visit::visit_binary::BinaryExpressionVisitor;
         let e_ = expr.data.e_binary().expect("infallible: variant checked");
@@ -848,6 +848,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             e: e_,
             loc: expr.loc,
             left_used_as: UsedAs::Value,
+            is_callee: used_as.is_callee(),
         };
 
         // Everything uses a single stack to reduce allocation overhead. This stack
@@ -895,6 +896,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 e: left_binary.unwrap(),
                 loc: left.loc,
                 left_used_as: UsedAs::Value,
+                is_callee: false,
             };
         }
 
@@ -1128,7 +1130,8 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                             }
                             if inlined.can_be_inlined_from_property_access() {
                                 // "[obj.m][0]()" => "(0, obj.m)()"
-                                *e = if used_as == UsedAs::CallTarget
+                                // "[obj.m][0]``" => "(0, obj.m)``"
+                                *e = if used_as.is_callee()
                                     && inlined.has_value_for_this_in_call()
                                 {
                                     p.new_expr(E::Number::new(0.0), expr.loc)
@@ -1534,14 +1537,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             p.visit_expr(&mut e_.no);
             p.is_control_flow_dead = old;
 
-            // "(a, true) ? b : c" => "a, b"
-            *e = Self::fold_if_branch(
-                p,
-                side_effects.side_effects,
-                e_.test,
-                e_.yes,
-                used_as.is_callee(),
-            );
+            *e = Self::fold_if_branch(p, side_effects.side_effects, e_.test, e_.yes, used_as);
         } else {
             // "false ? dead : live"
             let old = p.is_control_flow_dead;
@@ -1550,33 +1546,27 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             p.is_control_flow_dead = old;
             p.visit_expr(&mut e_.no);
 
-            // "(a, false) ? b : c" => "a, c"
-            *e = Self::fold_if_branch(
-                p,
-                side_effects.side_effects,
-                e_.test,
-                e_.no,
-                used_as.is_callee(),
-            );
+            *e = Self::fold_if_branch(p, side_effects.side_effects, e_.test, e_.no, used_as);
         }
     }
 
-    /// The branch a constant-test conditional folds to. The test is kept in
-    /// front of it when it may have side effects. A call or template tag
-    /// target that turns into a property access gets `(0, …)` in front so it
-    /// still binds `this` to `undefined`:
+    /// The branch that a conditional with a constant test folds to. What is
+    /// left of a test with side effects stays in front of it, and a branch that
+    /// is called keeps a comma in front so that it is still called without a
+    /// `this`:
     ///
     /// "(a, true) ? b : c" => "a, b"
     /// "(1 ? fn : 2)()" => "fn()"
     /// "(1 ? this.fn : 2)" => "this.fn"
     /// "(1 ? this.fn : 2)()" => "(0, this.fn)()"
+    /// "(1 ? this.fn : 2)``" => "(0, this.fn)``"
     /// "(typeof x ? this.fn : 2)()" => "(0, this.fn)()"
     fn fold_if_branch(
         p: &mut Self,
         test_side_effects: SideEffects,
         test: Expr,
         branch: Expr,
-        binds_this: bool,
+        used_as: UsedAs,
     ) -> Expr {
         if test_side_effects == SideEffects::CouldHaveSideEffects
             && let Some(test) = SideEffects::simplify_unused_expr(p, test)
@@ -1584,7 +1574,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         {
             return test.join_with_comma(branch);
         }
-        if binds_this && branch.has_value_for_this_in_call() {
+        if used_as.is_callee() && branch.has_value_for_this_in_call() {
             return p
                 .new_expr(E::Number::new(0.0), test.loc)
                 .join_with_comma(branch);
@@ -1875,7 +1865,6 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         let mut e_ = expr.data.e_call().expect("infallible: variant checked");
         let import_meta_glob = (p.has_import_meta && p.is_import_meta_glob_call(&e_))
             .then(|| p.read_import_meta_glob_call(&e_, expr.loc));
-        p.called_binary = e_.target.data.e_binary();
 
         p.then_catch_chain = ThenCatchChain {
             next_target: e_.target.data,

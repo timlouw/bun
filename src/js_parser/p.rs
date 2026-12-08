@@ -512,8 +512,6 @@ pub struct P<'a, 'log, const TYPESCRIPT: bool, const SCAN_ONLY: bool> {
     // folding, substitutes compile-time variable definitions, and lowers certain
     // syntactic constructs as appropriate.
     pub(crate) stmt_expr_value: js_ast::ExprData,
-    /// The target of the call that was entered last, if it is a binary expression.
-    pub(crate) called_binary: Option<js_ast::StoreRef<E::Binary>>,
     pub(crate) loop_body: js_ast::StmtData,
     pub(crate) is_control_flow_dead: bool,
     /// Visiting an export that `replace_exports` deletes. Its uses are not counted (the code is
@@ -3117,6 +3115,13 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 }
                 js_ast::ExprData::ETemplate(mut e) => {
                     if let Some(tag) = e.tag.as_mut() {
+                        // Don't substitute something into a template tag that could change "this"
+                        if replacement.has_value_for_this_in_call()
+                            && matches!(tag.expr.data, js_ast::ExprData::EIdentifier(id) if id.ref_.eql(r#ref))
+                        {
+                            break 'outer;
+                        }
+
                         if let Some(done) = self.substitute_single_use_symbol_in_child(
                             &mut tag.expr,
                             expr,
@@ -9245,7 +9250,6 @@ impl<'a, 'log, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, 'log, TYPESC
             // It will fail for the case in the "in-keyword.js" file
             allow_in: true,
 
-            called_binary: None,
             stmt_expr_value: null_expr_data(),
             loop_body: null_stmt_data(),
             define,
