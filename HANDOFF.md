@@ -147,8 +147,8 @@ been measured again.
 Follow upstream's own instructions to build (`CONTRIBUTING.md`, and `bun bd` in `CLAUDE.md`). What
 the cloud used, for comparison: Linux x64, Bun 1.4.5 on `PATH` to run the build scripts, `rustup`
 with the toolchain `rust-toolchain.toml` pins (`nightly-2026-11-14`), Node 22, and
-`bun scripts/build.ts --profile=debug` (what `bun bd` runs). A debug binary is 1.7 GB and a
-worktree's `build/` folder grows to about 18 GB.
+`bun scripts/build.ts --profile=debug` (the `build:debug` script; `bun bd` is the same with quiet
+logs). A debug binary is 1.7 GB and a worktree's `build/` folder grows to about 18 GB.
 
 Several builds have to exist side by side, because nearly every check compares a patched build
 with `main`. The tools expect this layout (`BUN_WORK` is any folder; `tools/run-tests.sh` reads it
@@ -292,8 +292,9 @@ reviewer would ask for first:
 ### Step 5: the sizes again, on the final stack
 
 In the thane repository, `scripts/bundler-compare/` (`apps.ts`, `measure.mjs`,
-`runtime-bundles.ts`; its own `README.md` says how). Expected: the row "all (`local/all9`)" of
-the notes' table, byte for byte.
+`runtime-bundles.ts`; the comment at the top of each says how to run it, and `apps.ts` needs
+`EXPERIMENT_BUNDLER=bun` and the Bun under test as the `bun` that runs it). Expected: the row
+"all (`local/all9`)" of the notes' table, byte for byte.
 
 ### Step 6: rebase
 
