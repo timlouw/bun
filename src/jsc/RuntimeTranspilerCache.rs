@@ -94,7 +94,10 @@ bun_core::declare_scope!(cache, visible);
 /// call target does.
 /// Version 56: the single-use `let`/`const` inliner no longer deletes a declaration
 /// in one switch case clause that a later clause still uses.
-const EXPECTED_VERSION: u32 = 56;
+/// Version 57: An arrow function that takes nothing and is called where it is written is
+/// replaced by what it returns.
+/// Version 58: `let x = undefined` is printed as `let x`.
+const EXPECTED_VERSION: u32 = 58;
 
 /// Source files smaller than this are not written to / read from the on-disk
 /// transpiler cache. Originally 50 KiB, which excluded almost every file in a

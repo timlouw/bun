@@ -2157,13 +2157,17 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
 
         // "(() => x)()" => "x"
         //
-        // "delete (() => a.b)()" deletes nothing, so that one is left alone.
+        // "delete (() => a.b)()" deletes nothing, so that one is left alone. So is
+        // "(() => a.b)()`x`": a second visit of "(0, a.b)`x`" would make "a.b`x`"
+        // of it, and an expression that a single-use variable has been moved into
+        // is visited again.
         if p.options.features.minify_syntax
             && used_as != UsedAs::DeleteTarget
             && let Some(value) = p.maybe_inline_iife(expr.loc, &e_)
+            && !(used_as == UsedAs::TemplateTag && value.has_value_for_this_in_call())
         {
             // "(() => a.b)()()" => "(0, a.b)()"
-            *e = if used_as.is_callee() && value.has_value_for_this_in_call() {
+            *e = if used_as == UsedAs::CallTarget && value.has_value_for_this_in_call() {
                 p.new_expr(E::Number::new(0.0), value.loc)
                     .join_with_comma(value)
             } else {
