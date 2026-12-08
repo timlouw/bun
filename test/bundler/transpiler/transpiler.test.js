@@ -4128,6 +4128,114 @@ console.log(resolve.length)
     expectPrinted_("delete foo?.bar?.baz", "delete foo?.bar?.baz");
   });
 
+  it("an optional chain keeps its parentheses where it may not continue", () => {
+    // What is constructed
+    expectPrinted_("new (a?.b)()", "new (a?.b)");
+    expectPrinted_("new (a?.b)(c)", "new (a?.b)(c)");
+    expectPrinted_("new (a?.b.c)()", "new (a?.b.c)");
+    expectPrinted_("new (a?.[b])()", "new (a?.[b])");
+    expectPrinted_("new (a.b?.c.d)()", "new (a.b?.c.d)");
+    expectPrinted_("new (a?.b())()", "new (a?.b())");
+    expectPrinted_("new (a?.())()", "new (a?.())");
+    expectPrinted_("new (a?.b)().c", "new (a?.b)().c");
+    expectPrinted_("new (a?.b)()?.c", "new (a?.b)()?.c");
+    expectPrinted_("new (a?.b)`x`()", "new (a?.b)`x`");
+
+    // A template tag
+    expectPrinted_("(a?.b)`x`", "(a?.b)`x`");
+    expectPrinted_("(a?.b.c)`x`", "(a?.b.c)`x`");
+    expectPrinted_("(a?.[b])`x`", "(a?.[b])`x`");
+    expectPrinted_("(a?.b())`x`", "(a?.b())`x`");
+    expectPrinted_("(a?.())`x${y}`", "(a?.())`x${y}`");
+
+    // The chain ends where the parentheses end, and not at a call in it
+    expectPrinted_("new (a?.b().c)()", "new (a?.b().c)");
+    expectPrinted_("new (a?.b()[c])(d)", "new (a?.b()[c])(d)");
+    expectPrinted_("new (a?.().b)()", "new (a?.().b)");
+    expectPrinted_("(a?.b().c)`x`", "(a?.b().c)`x`");
+    expectPrinted_("new ((a?.b().c).d)()", "new (a?.b().c).d");
+    expectPrinted_("new ((a?.b().c)[d])(e)", "new (a?.b().c)[d](e)");
+    expectPrinted_("new (a?.b().c ? d : e)()", "new (a?.b().c ? d : e)");
+    expectPrinted_("new (a ? b : c?.d().e)()", "new (a ? b : c?.d().e)");
+    expectPrinted_("new ((a?.b().c).d`x`)()", "new (a?.b().c).d`x`");
+    expectPrinted_("new ((a()?.b).c)()", "new (a()?.b).c");
+    expectPrinted_("new ((a()?.[b])[c])()", "new (a()?.[b])[c]");
+
+    // Inside other parentheses a chain needs none of its own
+    expectPrinted_("new (a?.b ? c : d)()", "new (a?.b ? c : d)");
+    expectPrinted_("new (a ? b : c?.d)()", "new (a ? b : c?.d)");
+    expectPrinted_("new (a?.b || c)()", "new (a?.b || c)");
+    expectPrinted_("new (a = b?.c)()", "new (a = b?.c)");
+    expectPrinted_("(a?.b ? c : d)`x`", "(a?.b ? c : d)`x`");
+    expectPrinted_("(a?.b || c)`x`", "(a?.b || c)`x`");
+    expectPrinted_("new a(b?.c)", "new a(b?.c)");
+    expectPrinted_("a`x${b?.c}`", "a`x${b?.c}`");
+
+    // Where there is no chain, there is nothing to end
+    expectPrinted_("new (a.b)()", "new a.b");
+    expectPrinted_("new (a[b])(c)", "new a[b](c)");
+    expectPrinted_("new (a.b())()", "new (a.b())");
+    expectPrinted_("(a.b)`x`", "a.b`x`");
+    expectPrinted_("(a.b())`x`", "a.b()`x`");
+    expectPrinted_("new a()?.b", "new a()?.b");
+    expectPrinted_("a?.b(new c)", "a?.b(new c)");
+  });
+
+  it("a call in the tag of a template that is constructed keeps its parentheses", () => {
+    // "new a()`x`" constructs "a" and tags the template with what that makes
+    expectPrinted_("new (a()`x`)()", "new (a())`x`");
+    expectPrinted_("new (a()`x`)(b)", "new (a())`x`(b)");
+    expectPrinted_("new (a().b`x`)()", "new (a()).b`x`");
+    expectPrinted_("new (a.b()`x`)()", "new (a.b())`x`");
+    expectPrinted_("new (a()[b]`x`)()", "new (a())[b]`x`");
+    expectPrinted_("new (a()`x`.b)()", "new (a())`x`.b");
+    expectPrinted_("new (a()`x``y`)()", "new (a())`x``y`");
+    expectPrinted_("new (a()()`x`)()", "new (a()())`x`");
+    expectPrinted_("new (new (a()`x`))()", "new new (a())`x`()");
+    expectPrinted_('new (import("b")`x`)()', 'new (import("b"))`x`');
+
+    // A chain in parentheses of its own, between `new` and the call, ends what `new` asks of it
+    expectPrinted_("new (a()`x`?.b).c()", "new (a()`x`?.b).c");
+    expectPrinted_("new ((a()?.b).c`x`)()", "new (a()?.b).c`x`");
+    expectPrinted_("new ((a?.b().c).d`x`)()", "new (a?.b().c).d`x`");
+
+    // A call after the template was in parentheses already
+    expectPrinted_("new (a`x`())()", "new (a`x`())");
+    expectPrinted_("new (a`x`.b())()", "new (a`x`.b())");
+
+    // Where nothing is called, and where nothing is constructed, there are none
+    expectPrinted_("new (a`x`)()", "new a`x`");
+    expectPrinted_("new (a.b`x`)(c)", "new a.b`x`(c)");
+    expectPrinted_("new (a`x``y`)()", "new a`x``y`");
+    expectPrinted_("new (new a()`x`)()", "new new a()`x`");
+    expectPrinted_("a()`x`", "a()`x`");
+    expectPrinted_("a().b`x`", "a().b`x`");
+    expectPrinted_("new a(b()`x`)", "new a(b()`x`)");
+    expectPrinted_("new a()`x`", "new a()`x`");
+    expectPrinted_("(new a)`x`", "new a()`x`");
+  });
+
+  it("an optional chain without parentheses is not what `new` constructs, and not a tag", () => {
+    const newError = 'Cannot use an unparenthesized optional chain inside the target of "new"';
+    ts.expectParseError("new a?.b()", newError);
+    ts.expectParseError("new a?.b", newError);
+    ts.expectParseError("new a.b?.c", newError);
+    ts.expectParseError("new a?.[b]()", newError);
+    ts.expectParseError("new a?.()", newError);
+    ts.expectParseError("new (a?.b)?.c", newError);
+    ts.expectParseError("a?.b`x`", "Template literals cannot have an optional chain as a tag");
+
+    // One error for a chain, and not one for each "?." of it
+    let error;
+    try {
+      ts.parsed("new a?.b?.c.d?.[e]()", false, false);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).not.toBeInstanceOf(AggregateError);
+    expect(error.message).toBe(newError);
+  });
+
   it("useDefineForConst TypeScript class initialization", () => {
     var { expectPrinted_ } = ts;
     expectPrinted_(
