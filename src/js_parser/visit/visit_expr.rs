@@ -2157,23 +2157,36 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
 
         // "(() => x)()" => "x"
         //
-        // "delete (() => a.b)()" deletes nothing, so that one is left alone. So is
-        // "(() => a.b)()`x`": a second visit of "(0, a.b)`x`" would make "a.b`x`"
-        // of it, and an expression that a single-use variable has been moved into
-        // is visited again.
+        // "delete (() => a.b)()" deletes nothing, so that one is left alone.
         if p.options.features.minify_syntax
             && used_as != UsedAs::DeleteTarget
             && let Some(value) = p.maybe_inline_iife(expr.loc, &e_)
-            && !(used_as == UsedAs::TemplateTag && value.has_value_for_this_in_call())
         {
-            // "(() => a.b)()()" => "(0, a.b)()"
-            *e = if used_as == UsedAs::CallTarget && value.has_value_for_this_in_call() {
-                p.new_expr(E::Number::new(0.0), value.loc)
-                    .join_with_comma(value)
-            } else {
-                value
-            };
-            return;
+            // A name that a "with" statement may answer is called on its object:
+            // "with (a) b()" is "a.b()" when "a" has a "b".
+            let is_name_in_with = matches!(
+                value.data,
+                Data::EIdentifier(id) if id.must_keep_due_to_with_stmt()
+            );
+            match used_as {
+                // "(() => a.b)()()" => "(0, a.b)()"
+                UsedAs::CallTarget if value.has_value_for_this_in_call() => {
+                    *e = p
+                        .new_expr(E::Number::new(0.0), value.loc)
+                        .join_with_comma(value);
+                    return;
+                }
+                // These keep their function. A visit of "(0, b)()" in a "with"
+                // statement makes "b()" of it, and a visit of "(0, a.b)`x`" makes
+                // "a.b`x`", and an expression that a single-use variable has been
+                // moved into is visited again.
+                UsedAs::CallTarget if is_name_in_with => {}
+                UsedAs::TemplateTag if is_name_in_with || value.has_value_for_this_in_call() => {}
+                _ => {
+                    *e = value;
+                    return;
+                }
+            }
         }
 
         if let Some(arguments) = import_meta_glob {

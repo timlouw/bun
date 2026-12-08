@@ -3102,16 +3102,18 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         // "const y = () => x(); y()" => "(() => x())()" => "x()"
                         //
                         // There is no telling here how the call is used. As a call target
-                        // or a template tag a property access would pass "this", and under
-                        // "typeof" a name that nothing declares would no longer throw.
+                        // or a template tag a property access would pass "this", and so
+                        // would a name in a "with" statement. Under "typeof" a name that
+                        // nothing declares would no longer throw.
                         if matches!(done, Substitution::Success(_))
                             && let Some(value) = self.maybe_inline_iife(expr.loc, &e)
                             && !value.has_value_for_this_in_call()
                             && !matches!(
                                 value.data,
                                 js_ast::ExprData::EIdentifier(id)
-                                    if self.symbols[id.ref_.inner_index() as usize].kind
-                                        == js_ast::symbol::Kind::Unbound
+                                    if id.must_keep_due_to_with_stmt()
+                                        || self.symbols[id.ref_.inner_index() as usize].kind
+                                            == js_ast::symbol::Kind::Unbound
                             )
                         {
                             return Substitution::Success(value);

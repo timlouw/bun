@@ -243,6 +243,27 @@ describe("bundler", () => {
     },
   });
 
+  itBundled("edgecase/OptionalChainKeepsItsParentheses", {
+    files: {
+      "/entry.js": /* js */ `
+        const q = { K: class { v = 7; }, g: { h: class { v = 8; } }, make: () => class { v = 9; }, tag: strings => strings[0] };
+        const none = null;
+        const thrown = run => { try { return run(); } catch (error) { return error.constructor.name; } };
+        console.log(
+          new (q?.K)().v,
+          new (q?.g.h)().v,
+          new (q?.["K"])(1).v,
+          new (q.make?.())().v,
+          (q?.tag)\`a\`,
+          (q?.["tag"])\`b\`,
+          thrown(() => new (none?.K)()),
+          thrown(() => (none?.tag)\`c\`),
+        );
+      `,
+    },
+    run: { stdout: "7 8 7 9 a b TypeError TypeError" },
+  });
+
   itBundled("edgecase/StarExternal", {
     files: {
       "/entry.js": /* js */ `

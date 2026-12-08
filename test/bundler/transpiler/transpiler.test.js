@@ -4210,6 +4210,35 @@ console.log(resolve.length)
     expectPrinted_("delete foo?.bar?.baz", "delete foo?.bar?.baz");
   });
 
+  it("an optional chain keeps its parentheses where it may not continue", () => {
+    // What is constructed
+    expectPrinted_("new (a?.b)()", "new (a?.b)");
+    expectPrinted_("new (a?.b)(c)", "new (a?.b)(c)");
+    expectPrinted_("new (a?.b.c)()", "new (a?.b.c)");
+    expectPrinted_("new (a?.[b])()", "new (a?.[b])");
+    expectPrinted_("new (a.b?.c.d)()", "new (a.b?.c.d)");
+    expectPrinted_("new (a?.b())()", "new (a?.b())");
+    expectPrinted_("new (a?.())()", "new (a?.())");
+    expectPrinted_("new (a?.b)().c", "new (a?.b)().c");
+    expectPrinted_("new (a?.b)()?.c", "new (a?.b)()?.c");
+
+    // A template tag
+    expectPrinted_("(a?.b)`x`", "(a?.b)`x`");
+    expectPrinted_("(a?.b.c)`x`", "(a?.b.c)`x`");
+    expectPrinted_("(a?.[b])`x`", "(a?.[b])`x`");
+    expectPrinted_("(a?.b())`x`", "(a?.b())`x`");
+    expectPrinted_("(a?.())`x${y}`", "(a?.())`x${y}`");
+
+    // Where there is no chain, there is nothing to end
+    expectPrinted_("new (a.b)()", "new a.b");
+    expectPrinted_("new (a[b])(c)", "new a[b](c)");
+    expectPrinted_("new (a.b())()", "new (a.b())");
+    expectPrinted_("(a.b)`x`", "a.b`x`");
+    expectPrinted_("(a.b())`x`", "a.b()`x`");
+    expectPrinted_("new a.b?.c", "new a.b?.c");
+    expectPrinted_("a?.b(new c)", "a?.b(new c)");
+  });
+
   it("useDefineForConst TypeScript class initialization", () => {
     var { expectPrinted_ } = ts;
     expectPrinted_(
@@ -5055,13 +5084,21 @@ console.log(foo, array);
       check("return (() => eval)()(arg0)", "return (0, eval)(arg0);");
       check("return new ((() => arg0())())()", "return new (arg0());");
       check("return (() => arg0?.a)().b", "return (arg0?.a).b;");
+      check("return new ((() => arg0?.a)())()", "return new (arg0?.a);");
+      check("return (() => arg0?.a())()`x`", "return (arg0?.a())`x`;");
 
       // A function or a class without a name would take one from where it is written
-      check("let x = (() => () => arg0)(); x()", "let x = (() => () => arg0)(); x();");
+      check("let x = (() => () => arg0)(); return [x, x]", "let x = (() => () => arg0)(); return [x, x];");
       check("return (() => () => arg0)()", "return (() => () => arg0)();");
       check("return (() => function() {})()", "return (() => function() {})();");
       check("return (() => function foo() {})()", "return function foo() {};");
       check("return (() => (0, () => arg0))()", "return (() => () => arg0)();");
+
+      // A name that a "with" statement may answer is called on its object
+      check("with (arg0) return (() => x)()()", "with (arg0) return (() => x)()();");
+      check("with (arg0) return (() => x)()`y`", "with (arg0) return (() => x)()`y`;");
+      check("with (arg0) return (() => x)()", "with (arg0) return x;");
+      check("with (arg0) { let y = () => x; return [y()()] }", "with (arg0) return [(() => x)()()];");
 
       // The "var" of a sloppy direct eval belongs to the arrow function
       check("(() => eval('var x = 1'))(); return typeof x", '(() => eval("var x = 1"))(); return typeof x;');
