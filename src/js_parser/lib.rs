@@ -793,7 +793,7 @@ pub mod renamer {
                     }
                     parent = first;
                 }
-                for child in scope.children.slice() {
+                for child in scope.children() {
                     fill(child, parent, function, tree);
                 }
             }
@@ -918,6 +918,7 @@ pub mod renamer {
                 slot_counts.union_max(reuse.assign(
                     &mut sorted_members,
                     child,
+                    capture_span(child, module_scope),
                     symbols,
                     SlotCounts::default(),
                 ));
@@ -1060,18 +1061,28 @@ pub mod renamer {
         matches!(kind, SymbolKind::TsEnum | SymbolKind::TsNamespace)
     }
 
+    /// `Scope::visit_span` of `scope`, or of `parent` for a function body or catch block, which cannot redeclare the bindings of its parameter scope.
+    fn capture_span(scope: &Scope, parent: &Scope) -> Option<(u32, u32)> {
+        use bun_ast::scope::Kind::{Block, CatchBinding, FunctionBody};
+        match (scope.kind, parent.kind) {
+            (FunctionBody, _) | (Block, CatchBinding) => parent.visit_span(),
+            _ => scope.visit_span(),
+        }
+    }
+
     impl SlotReuse<'_> {
+        /// `span`: `capture_span` of `scope`.
         /// `slot`: the label and private name counts of the enclosing scopes.
         fn assign(
             &mut self,
             sorted_members: &mut Vec<u32>,
             scope: &Scope,
+            span: Option<(u32, u32)>,
             symbols: &mut [Symbol],
             mut slot: SlotCounts,
         ) -> SlotCounts {
             let holders_len = self.holders.len();
             let displaced_len = self.displaced.len();
-            let span = scope.capture_span();
             self.scopes += 1;
             let this_scope = self.scopes;
 
@@ -1201,8 +1212,9 @@ pub mod renamer {
             }
 
             let mut slot_counts = slot;
-            for child in scope.children.slice() {
-                slot_counts.union_max(self.assign(sorted_members, child, symbols, slot));
+            for child in scope.children() {
+                let span = capture_span(child, scope);
+                slot_counts.union_max(self.assign(sorted_members, child, span, symbols, slot));
             }
 
             for &(at, holder) in self.displaced[displaced_len..].iter().rev() {
