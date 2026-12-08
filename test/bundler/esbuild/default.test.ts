@@ -1766,8 +1766,9 @@ describe.concurrent("bundler", () => {
       file: "/test.js",
     },
   });
+  // esbuild has `{}` for es6-import-stmt.js: an import statement alone does not make a file an ES
+  // module for it. It does for Bun, as it does for Node.
   itBundled("default/ThisWithES6Syntax", {
-    todo: true,
     files: {
       "/entry.js": /* js */ `
         import './cjs'
@@ -1843,7 +1844,7 @@ describe.concurrent("bundler", () => {
     run: {
       "stdout": `
         cjs.js: {}
-        es6-import-stmt.js: {}
+        es6-import-stmt.js: undefined
         es6-import-assign.ts: {}
         es6-import-dynamic.js: {}
         es6-import-meta.js: undefined
@@ -5376,7 +5377,7 @@ describe.concurrent("bundler", () => {
       "/node_modules/pkg/file2.js": `export default [this, this]`,
     },
     run: {
-      stdout: "[ null, null ] [ null, null ]",
+      stdout: "[ undefined, undefined ] [ undefined, undefined ]",
     },
   });
   itBundled("default/QuotedProperty", {
