@@ -4235,8 +4235,18 @@ console.log(resolve.length)
     expectPrinted_("new (a.b())()", "new (a.b())");
     expectPrinted_("(a.b)`x`", "a.b`x`");
     expectPrinted_("(a.b())`x`", "a.b()`x`");
-    expectPrinted_("new a.b?.c", "new a.b?.c");
+    expectPrinted_("new a()?.b", "new a()?.b");
     expectPrinted_("a?.b(new c)", "a?.b(new c)");
+
+    // Without the parentheses it does not parse
+    const newError = 'Cannot use an unparenthesized optional chain inside the target of "new"';
+    ts.expectParseError("new a?.b()", newError);
+    ts.expectParseError("new a?.b", newError);
+    ts.expectParseError("new a.b?.c", newError);
+    ts.expectParseError("new a?.[b]()", newError);
+    ts.expectParseError("new a?.()", newError);
+    ts.expectParseError("new (a?.b)?.c", newError);
+    ts.expectParseError("a?.b`x`", "Template literals cannot have an optional chain as a tag");
   });
 
   it("useDefineForConst TypeScript class initialization", () => {
@@ -5083,9 +5093,16 @@ console.log(foo, array);
       check("return typeof (() => arg0)()", "return typeof arg0;");
       check("return (() => eval)()(arg0)", "return (0, eval)(arg0);");
       check("return new ((() => arg0())())()", "return new (arg0());");
-      check("return (() => arg0?.a)().b", "return (arg0?.a).b;");
-      check("return new ((() => arg0?.a)())()", "return new (arg0?.a);");
-      check("return (() => arg0?.a())()`x`", "return (arg0?.a())`x`;");
+      check("return (() => arg0.a)().b", "return arg0.a.b;");
+
+      // An optional chain ends where the function returns
+      check("return (() => arg0?.a)().b", "return (() => arg0?.a)().b;");
+      check("return (() => arg0?.[arg1])()", "return (() => arg0?.[arg1])();");
+      check("return (() => arg0?.())()", "return (() => arg0?.())();");
+      check("return (() => arg0?.a.b)()()", "return (() => arg0?.a.b)()();");
+      check("return new ((() => arg0?.a)())()", "return new ((() => arg0?.a)());");
+      check("return (() => arg0?.a())()`x`", "return (() => arg0?.a())()`x`;");
+      check("return (() => (arg0?.a, arg1))()", "return arg0?.a, arg1;");
 
       // A function or a class without a name would take one from where it is written
       check("let x = (() => () => arg0)(); return [x, x]", "let x = (() => () => arg0)(); return [x, x];");
