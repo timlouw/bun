@@ -1800,7 +1800,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
 
     pub(crate) fn slot_mark_declarations(&mut self, stmt: &Stmt) {
         // Names of the module scope take no nested slot.
-        if self.current_scope != self.module_scope {
+        if self.current_scope.loc != loc_module_scope {
             renamer::lexical_declarations(stmt, |symbol| {
                 self.slot_mark(renamer::slot_mark::DECLARED, symbol);
             });
@@ -8962,22 +8962,19 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         // we're already executing code in parallel here
         let scope_use_spans = self.finish_scope_use_spans();
         let nested_scope_slot_counts = if self.options.features.minify_identifiers {
-            // `StoreRef` handle does not borrow `self`, so the `&mut self.symbols`
-            // below does not conflict with the scope read.
-            let module_scope = self.module_scope_ref();
             let liveness = self.reuse_nested_slots.then(|| {
                 renamer::ScopeLiveness::new(
                     &mut self.scope_uses,
                     &scope_use_spans,
                     &self.slot_notes,
-                    module_scope.get(),
-                    self.symbols.as_slice(),
+                    self.current_scope,
+                    &self.symbols,
                 )
             });
             renamer::assign_nested_scope_slots(
                 arena,
-                module_scope.get(),
-                self.symbols.as_mut_slice(),
+                self.current_scope,
+                &mut self.symbols,
                 liveness.as_ref(),
             )
         } else {

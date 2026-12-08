@@ -2120,13 +2120,21 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             .expect("unreachable");
         let _ = p.visit_for_loop_init(data.init, true);
         // Lowering, here or in a tool that reads the output, declares the binding of `for (using x of y)` in the loop body: `y` is outside it.
+        let mut using_scope = None;
         if p.reuse_nested_slots {
             if let StmtData::SLocal(local) = data.init.data {
                 if local.kind.is_using() {
                     if let js_ast::binding::Data::BIdentifier(b) = local.decls.at(0).binding.data {
                         let symbol = b.r#ref.inner_index();
-                        p.span_uses.push((Some(p.current_scope), symbol));
+                        let first = p.current_scope.visit_span[0];
+                        // `last` is filled in from `class_body_ends`, below.
+                        p.span_uses.push(js_ast::ast_result::ScopeUseSpan {
+                            symbol,
+                            first,
+                            last: u32::MAX,
+                        });
                         p.slot_notes.unique(symbol);
+                        using_scope = Some(first);
                     }
                 }
             }
@@ -2220,6 +2228,11 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             }
         }
 
+        if let Some(first) = using_scope {
+            let count = p.visit_scope_count;
+            p.class_body_ends.resize(count as usize, u32::MAX);
+            p.class_body_ends[first as usize] = count - 1;
+        }
         p.pop_scope();
         stmts.push(*stmt);
         Ok(())
