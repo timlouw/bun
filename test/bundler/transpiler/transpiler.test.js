@@ -5067,10 +5067,23 @@ console.log(foo, array);
       check("let y = () => { arg0() }; y()", "arg0();");
       check("let y = () => { arg0() }; y(); return 1", "arg0(); return 1;");
       check("let y = () => {}; y()", "");
+      check("let y = () => arg0.method; return y()", "return arg0.method;");
+      check("let y = () => arg0.method; if (y()) return 1", "if (arg0.method) return 1;");
+      check("let y = () => arg0.method; let x = y(); return x + x", "let x = arg0.method; return x + x;");
+      check("let y = () => arg0.method; throw y()", "throw arg0.method;");
+      check("let y = () => arg0.method; y()", "arg0.method;");
+      check("let y = () => unbound; return y()", "return unbound;");
+      check("let y = () => arg0.method; return typeof y()", "return typeof arg0.method;");
+      check("let y = () => unbound; return typeof y()", "return typeof (0, unbound);");
+
+      // Inside a larger expression there is no telling how the call is used
       check("let y = () => arg0.method; return y()()", "return (() => arg0.method)()();");
       check("let y = () => arg0.method; return y()`x`", "return (() => arg0.method)()`x`;");
-      check("let y = () => unbound; return y()", "return (() => unbound)();");
-      check("let y = () => arg0.method; return typeof y()", "return typeof arg0.method;");
+      check("let y = () => arg0.method; return [y()]", "return [(() => arg0.method)()];");
+      check("let y = () => unbound; return [typeof y()]", "return [typeof (() => unbound)()];");
+      check("let y = () => arg0 + arg1; return [y()]", "return [arg0 + arg1];");
+      check("let y = /* @__PURE__ */ (() => arg0())(); return y", "let y = /* @__PURE__ */ (() => arg0())(); return y;");
+      check("let y = () => arg0(); return /* @__PURE__ */ y()", "return /* @__PURE__ */ (() => arg0())();");
 
       // What a variable is moved into is visited again
       check("let y = [1]; return y + (() => arg0.method)()()", "return [1] + (0, arg0.method)();");

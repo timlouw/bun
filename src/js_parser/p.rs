@@ -2791,7 +2791,15 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     self.visit_expr(expr);
                     self.is_revisit_for_substitution = prev_substituting;
                 } else {
-                    *expr = result;
+                    // "const y = () => a.b; return y()" => "return (() => a.b)()" => "return a.b"
+                    //
+                    // What a statement holds is there for its value alone, whatever it is.
+                    *expr = match result.data {
+                        js_ast::ExprData::ECall(call) => self
+                            .maybe_inline_iife(result.loc, &call)
+                            .unwrap_or(result),
+                        _ => result,
+                    };
                 }
                 return true;
             }
