@@ -180,7 +180,10 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     // the value into the usage.
                     let last_idx = (local.decls.len_u32() - 1) as usize;
                     let last: &mut G::Decl = &mut local.decls.slice_mut()[last_idx];
-                    let Some(replacement) = last.value else { break };
+                    let replacement = last.value.unwrap_or(Expr {
+                        data: ExprData::EUndefined(E::Undefined {}),
+                        loc: last.binding.loc,
+                    });
 
                     // The binding must be an identifier that is only used once.
                     // Ignore destructuring bindings since that's not the simple case.

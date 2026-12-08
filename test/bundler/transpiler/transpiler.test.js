@@ -5072,6 +5072,57 @@ console.log(foo, array);
       check("let y = () => arg0.method; return typeof y()", "return typeof arg0.method;");
     });
 
+    it("drops the undefined that a let starts with", () => {
+      const top = (input, output, loader = "js") => {
+        expect(transpilerMinifySyntax.transformSync(input, loader).trim().replaceAll(/\s+/g, " ")).toBe(output);
+      };
+      const check = (input, output) => {
+        expect(
+          transpilerMinifySyntax
+            .transformSync(`function foo(arg0, arg1) { ${input} }`, "js")
+            .trim()
+            .replaceAll(/\s+/g, " "),
+        ).toBe(`function foo(arg0, arg1) { ${output} }`);
+      };
+
+      // The cases of esbuild's TestMangleInitializer
+      top("const a = undefined", "const a = void 0;");
+      top("let a = undefined", "let a;");
+      top("let {} = undefined", "let {} = void 0;");
+      top("let [] = undefined", "let [] = void 0;");
+      top("var a = undefined", "var a = void 0;");
+      top("var {} = undefined", "var {} = void 0;");
+      top("var [] = undefined", "var [] = void 0;");
+
+      top("let a = void 0", "let a;");
+      top("let a = undefined, b = 1, c = undefined", "let a, b = 1, c;");
+      top("export let a = undefined", "export let a;");
+      check("for (;;) { let x = undefined; arg0(() => x); x = 1 }", "for (;; ) { let x; arg0(() => x); x = 1; }");
+      check(
+        "switch (arg0) { case 0: let x = undefined; arg0(() => x); case 1: x = 1 }",
+        "switch (arg0) { case 0: let x; arg0(() => x); case 1: x = 1; }",
+      );
+
+      // An exported member of a namespace is a property that the assignment makes
+      top(
+        "namespace N { export let a = undefined; let b = undefined; f(() => b) }",
+        "var N; ((N) => { N.a = void 0; let b; f(() => b); })(N ||= {});",
+        "ts",
+      );
+
+      // In the REPL a line can declare the name again, and then the value is what it assigns
+      const repl = new Bun.Transpiler({ loader: "js", replMode: true, minify: { syntax: true } });
+      expect(repl.transformSync("let a = undefined")).toContain("a = void 0");
+
+      // A let without a value is undefined where it is read once
+      check("let x = undefined; return x", "return void 0;");
+      check("let x; return x", "return void 0;");
+      check("let x; return arg0(x)", "return arg0(void 0);");
+      check("let x; x = arg0; return x", "let x; x = arg0; return x;");
+      check("let x; arg0(); return x", "let x; arg0(); return x;");
+      check("let x; x++; return 1", "let x; x++; return 1;");
+    });
+
     it("constant folding", () => {
       const expectPrinted = (code, out) => {
         expect(parsed(code, true, true, transpilerMinifySyntax)).toBe(out);
