@@ -2,6 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { bunEnv, bunExe, bunRun, hideFromStackTrace, integersThatNeedRounding, isDebug, tempDir } from "harness";
 import { join } from "path";
 
+// This file is an ES module, and `bun test` runs it as one.
+const thisOfThisModule = this;
+const typeofThisOfThisModule = typeof this;
+
 describe("Bun.Transpiler", () => {
   const transpiler = new Bun.Transpiler({
     loader: "tsx",
@@ -4200,6 +4204,41 @@ console.log(resolve.length)
     expectPrinted_("export { x, type if } from 'mod'", 'export { x } from "mod"');
     expectPrinted_("export { x, type y as if }; let x", "export { x };\nlet x");
     expectPrinted_("export { type x };", "");
+  });
+
+  it("this at the top level of an ES module is undefined", () => {
+    expectPrinted_("export {}; console.log(this)", "export {};\nconsole.log(undefined)");
+    expectPrintedMin_("export {}; console.log(this)", "export {};\nconsole.log(void 0)");
+    expectPrinted_("import 'a'; x = this", 'import"a";\nx = undefined');
+    expectPrinted_("export default this", "export default undefined");
+    expectPrinted_("export const x = this", "export const x = undefined");
+    expectPrinted_("export {}; x = () => this", "export {};\nx = () => {\n  return;\n}");
+
+    // What is known of the value is what a fold goes by
+    expectPrinted_("export {}; x = typeof this", 'export {};\nx = "undefined"');
+    expectPrinted_("export {}; x = this === undefined", "export {};\nx = true");
+    expectPrinted_("export {}; x = this === null", "export {};\nx = false");
+    expectPrinted_("export {}; x = this == null", "export {};\nx = true");
+    expectPrinted_("export {}; x = this ?? y", "export {};\nx = y");
+    expectPrinted_("export {}; x = this?.y", "export {};\nx = undefined?.y");
+    expectPrinted_("export {}; x = delete this", "export {};\nx = delete (0, undefined)");
+
+    // A function and a class have a `this` of their own
+    expectPrinted_("export {}; function f() { return this }", "export {};\nfunction f() {\n  return this;\n}");
+    expectPrinted_("export {}; x = { m() { return this } }", "export {};\nx = { m() {\n  return this;\n} }");
+    expectPrinted_(
+      "export {}; class C { x = this; static y = this; static { z = this } }",
+      "export {};\n\nclass C {\n  x = this;\n  static y = this;\n  static {\n    z = this;\n  }\n}",
+    );
+
+    // The same when the file is run: this one is such a module
+    expect(thisOfThisModule).toBeUndefined();
+    expect(typeofThisOfThisModule).toBe("undefined");
+
+    // In a CommonJS module it is `exports`
+    expectPrinted_("x = this", "x = exports");
+    expectPrinted_("x = typeof this", "x = typeof exports");
+    expectPrinted_("module.exports = this", "module.exports = exports");
   });
 
   it("delete + optional chain", () => {

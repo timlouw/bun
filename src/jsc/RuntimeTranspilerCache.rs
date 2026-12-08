@@ -95,7 +95,9 @@ bun_core::declare_scope!(cache, visible);
 /// Version 56: the single-use `let`/`const` inliner no longer deletes a declaration
 /// in one switch case clause that a later clause still uses.
 /// Version 57: `new (a?.b)()`, `` (a?.b)`x` `` and `` new (a()`x`)() `` keep their parentheses.
-const EXPECTED_VERSION: u32 = 57;
+/// Version 58: `this` at the top level of an ES module is `undefined`, as the language has it.
+/// It was `null`.
+const EXPECTED_VERSION: u32 = 58;
 
 /// Source files smaller than this are not written to / read from the on-disk
 /// transpiler cache. Originally 50 KiB, which excluded almost every file in a
