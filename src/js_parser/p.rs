@@ -3270,7 +3270,16 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
     }
 
     /// "(() => x)()" => "x"
+    ///
+    /// Only when bundling, like the body of an arrow function that is a single
+    /// "return" and the name of a function that nothing reads: `minify_syntax`
+    /// is on for every file that Bun runs, where the function is a frame of a
+    /// stack trace and a part of what `Function.prototype.toString()` prints.
     pub(crate) fn maybe_inline_iife(&mut self, loc: bun_ast::Loc, call: &E::Call) -> Option<Expr> {
+        if !self.options.bundle {
+            return None;
+        }
+
         // "(() => x)?.().y" leaves a chain without its start. Nobody writes that.
         if call.args.len_u32() != 0 || call.optional_chain.is_some() {
             return None;

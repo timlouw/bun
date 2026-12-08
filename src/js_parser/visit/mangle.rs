@@ -177,13 +177,19 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     }
 
                     // The variable must be initialized, since we will be substituting
-                    // the value into the usage.
+                    // the value into the usage. When bundling, a "let" that is given no
+                    // value stands for the undefined that it starts out as, which is no
+                    // longer written.
                     let last_idx = (local.decls.len_u32() - 1) as usize;
                     let last: &mut G::Decl = &mut local.decls.slice_mut()[last_idx];
-                    let replacement = last.value.unwrap_or(Expr {
-                        data: ExprData::EUndefined(E::Undefined {}),
-                        loc: last.binding.loc,
-                    });
+                    let replacement = match last.value {
+                        Some(value) => value,
+                        None if p.options.bundle => Expr {
+                            data: ExprData::EUndefined(E::Undefined {}),
+                            loc: last.binding.loc,
+                        },
+                        None => break,
+                    };
 
                     // The binding must be an identifier that is only used once.
                     // Ignore destructuring bindings since that's not the simple case.
@@ -229,9 +235,13 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     break;
                 }
 
-                // A substitution can leave something that is no longer needed:
+                // Where an arrow function that is called at once goes away, a
+                // substitution can leave something that is no longer needed:
                 // "const y = () => { x() }; y()" => "(() => { x() })()" => "void x()" => "x()"
-                if substituted && let StmtData::SExpr(mut s_expr) = stmt.data {
+                if substituted
+                    && p.options.bundle
+                    && let StmtData::SExpr(mut s_expr) = stmt.data
+                {
                     match SideEffects::simplify_unused_expr(p, s_expr.value) {
                         Some(value) => s_expr.value = value,
                         None => continue,

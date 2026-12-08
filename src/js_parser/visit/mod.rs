@@ -606,14 +606,16 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 // An exported member of a namespace is assigned to the namespace
                 // object, and without a value the property would not exist.
                 //
-                // In the REPL a declaration at the top level becomes a "var" that
-                // a later line can declare again, and its value an assignment.
+                // Only when bundling, like the body of an arrow function that is a
+                // single "return": `minify_syntax` is on for every file that Bun
+                // runs, and there this is a part of what
+                // `Function.prototype.toString()` prints.
                 if self.options.features.minify_syntax
+                    && self.options.bundle
                     && kind == LocalKind::KLet
                     && matches!(decl.binding.data, BData::BIdentifier(_))
                     && matches!(decl.value, Some(value) if matches!(value.data, ExprData::EUndefined(_)))
                     && !(is_export && self.enclosing_namespace_arg_ref.is_some())
-                    && !self.options.repl_mode
                 {
                     decl.value = None;
                 }
