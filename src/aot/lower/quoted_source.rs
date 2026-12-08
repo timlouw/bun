@@ -582,6 +582,8 @@ impl Printer<'_, '_, '_, '_, '_> {
         }
         around.has_parent_outside_chain = chain == Chain::No;
         around.forbids_in = false;
+        // "new ((a?.b().c).d)()": a call inside the chain has no brackets of its own.
+        around.forbids_call &= chain == Chain::No;
         wraps
     }
 
