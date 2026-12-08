@@ -564,9 +564,11 @@ impl Printer<'_, '_, '_, '_, '_> {
     /// Whether the expression is printed as a link of an optional chain.
     fn is_link_of_chain(&self, expression: ExprId) -> bool {
         let hir = self.file.hir;
-        let chain = match hir[self.file.skip_to_written_expression(expression)].kind {
-            ExprKind::Dot { chain, .. } | ExprKind::Index { chain, .. } => chain,
-            ExprKind::Call(site) => hir[site].chain,
+        let expression = if mutant(19) { expression } else { self.file.skip_to_written_expression(expression) };
+        let chain = match hir[expression].kind {
+            ExprKind::Dot { chain, .. } if !mutant(15) => chain,
+            ExprKind::Index { chain, .. } if !mutant(17) => chain,
+            ExprKind::Call(site) if !mutant(16) => hir[site].chain,
             _ => Chain::No,
         };
         chain != Chain::No
@@ -581,7 +583,9 @@ impl Printer<'_, '_, '_, '_, '_> {
         around.has_parent_outside_chain = chain == Chain::No;
         around.forbids_in = false;
         // "new ((a?.b().c).d)()": a call inside the chain has no brackets of its own.
-        around.forbids_call &= chain == Chain::No;
+        if !mutant(14) {
+            around.forbids_call &= chain == Chain::No;
+        }
         wraps
     }
 
@@ -1007,7 +1011,7 @@ impl Printer<'_, '_, '_, '_, '_> {
                     .filter(|_| !wraps)
                     .unwrap_or(self.text.len());
                 self.text.extend_from_slice(b"new ");
-                if self.is_link_of_chain(site.callee) {
+                if self.is_link_of_chain(site.callee) && !mutant(11) {
                     // "new (a?.b)()": the chain ends where `new` constructs it.
                     self.text.push(b'(');
                     self.expression(site.callee, Level::Lowest, Around::default());
@@ -1124,7 +1128,7 @@ impl Printer<'_, '_, '_, '_, '_> {
                     .all(|part| self.file.queries.atom_bytes(part.raw).is_ascii()) =>
             {
                 let start = around.start_of_new.unwrap_or(self.text.len());
-                if self.is_link_of_chain(hir[site].callee) {
+                if self.is_link_of_chain(hir[site].callee) && !mutant(12) {
                     // "(a?.b)`x`": the chain ends where it is a tag.
                     self.text.push(b'(');
                     self.expression(hir[site].callee, Level::Lowest, Around::default());
@@ -1132,7 +1136,7 @@ impl Printer<'_, '_, '_, '_, '_> {
                 } else {
                     // "new (a()`x`)()" is printed as "new (a())`x`()": a call in the tag is in brackets too.
                     let tag = Around {
-                        forbids_call: around.forbids_call,
+                        forbids_call: around.forbids_call && !mutant(13),
                         start_of_new: around.start_of_new,
                         ..Around::default()
                     };
@@ -1839,4 +1843,9 @@ mod tests {
             printed
         );
     }
+}
+
+/// MUTATION TESTING ONLY: "MUT=<n>" in the environment turns off the clause with that number.
+fn mutant(n: u32) -> bool {
+    std::env::var("MUT").ok().and_then(|v| v.parse::<u32>().ok()) == Some(n)
 }

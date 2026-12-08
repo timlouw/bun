@@ -131,7 +131,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
     ) -> CResult {
         // "new a?.b()" does not parse. What "new" constructs is the only thing
         // that is parsed at this level. One error for a chain: not one for each "?." of it.
-        if level == Level::Member && old_optional_chain.is_none() {
+        if level == Level::Member && !mutant(9) && (old_optional_chain.is_none() || mutant(10)) {
             p.log().add_range_error(
                 Some(p.source),
                 p.lexer.range(),
@@ -1631,4 +1631,9 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
 
         Ok(())
     }
+}
+
+/// MUTATION TESTING ONLY: "MUT=<n>" in the environment turns off the clause with that number.
+fn mutant(n: u32) -> bool {
+    std::env::var("MUT").ok().and_then(|v| v.parse::<u32>().ok()) == Some(n)
 }

@@ -1443,11 +1443,16 @@ pub trait RequireOrImportMetaSource {
 fn is_optional_chain(expr: &js_ast::Expr) -> bool {
     use js_ast::ExprData;
     match &expr.data {
-        ExprData::EDot(e) => e.optional_chain.is_some(),
-        ExprData::EIndex(e) => e.optional_chain.is_some(),
-        ExprData::ECall(e) => e.optional_chain.is_some(),
+        ExprData::EDot(e) => e.optional_chain.is_some() && !mutant(6),
+        ExprData::EIndex(e) => e.optional_chain.is_some() && !mutant(7),
+        ExprData::ECall(e) => e.optional_chain.is_some() && !mutant(8),
         _ => false,
     }
+}
+
+/// MUTATION TESTING ONLY: "MUT=<n>" in the environment turns off the clause with that number.
+fn mutant(n: u32) -> bool {
+    std::env::var("MUT").ok().and_then(|v| v.parse::<u32>().ok()) == Some(n)
 }
 
 fn is_identifier_or_numeric_constant_or_property_access(expr: &js_ast::Expr) -> bool {
@@ -3379,7 +3384,7 @@ pub(crate) mod __gated_printer {
                     self.add_source_mapping(expr.loc);
                     self.print(b"new");
                     self.print_space();
-                    if is_optional_chain(&e.target) {
+                    if is_optional_chain(&e.target) && !mutant(1) {
                         // "new (a?.b)()" must not become "new a?.b()", which does not parse
                         self.print(b"(");
                         self.print_expr(e.target, Level::Lowest, ExprFlag::none());
@@ -3620,9 +3625,11 @@ pub(crate) mod __gated_printer {
                             wrap = true;
                             self.print(b"(");
                         }
-                        // What is around the chain says nothing of a call inside it:
-                        // "new ((a?.b().c).d)()" must not become "new ((a?.b()).c).d()"
-                        flags -= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
+                        if mutant(3) {
+                            flags.remove(ExprFlag::HasNonOptionalChainParent);
+                        } else {
+                            flags -= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
+                        }
                     }
                     flags &= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
 
@@ -3686,7 +3693,11 @@ pub(crate) mod __gated_printer {
                             wrap = true;
                             self.print(b"(");
                         }
-                        flags -= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
+                        if mutant(4) {
+                            flags.remove(ExprFlag::HasNonOptionalChainParent);
+                        } else {
+                            flags -= ExprFlag::HasNonOptionalChainParent | ExprFlag::ForbidCall;
+                        }
                     }
 
                     // The index target is not directly followed by `of`.
@@ -4149,14 +4160,14 @@ pub(crate) mod __gated_printer {
 
                     if let Some(tag) = &e.tag {
                         self.add_source_mapping(expr.loc);
-                        if is_optional_chain(&tag.expr) {
+                        if is_optional_chain(&tag.expr) && !mutant(2) {
                             // "(a?.b)`x`" must not become "a?.b`x`", which does not parse
                             self.print(b"(");
                             self.print_expr(tag.expr, Level::Lowest, ExprFlag::none());
                             self.print(b")");
                         } else {
                             // "new (a()`x`)()" must not become "new a()`x`()", which constructs "a"
-                            self.print_callee(tag.expr, flags & ExprFlag::ForbidCall);
+                            self.print_callee(tag.expr, if mutant(5) { ExprFlag::none() } else { flags & ExprFlag::ForbidCall });
                         }
                     } else {
                         self.add_source_mapping(expr.loc);
