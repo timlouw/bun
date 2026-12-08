@@ -2107,6 +2107,7 @@ describe("bundler", () => {
         export function ifBranchWithSideEffect(w, u) { let keep = g(); return w ? keep : u; }
         export function optionalCallArg() { let keep = g(); return f?.(keep); }
         export function callTargetChangingThis(o) { let keep = o.m; return keep(); }
+        export function templateTagChangingThis(o) { let keep = o.m; return keep\`x\`; }
         export function objectValueAfterComputedKey() { let keep = g(); return { [k()]: 1, v: keep }; }
         export function templatePartAfterSideEffect() { let keep = g(); return \`\${h()}-\${keep}\`; }
       `,
@@ -2141,8 +2142,45 @@ describe("bundler", () => {
       }
       // indexTarget and indexIndex both end up here.
       expect(code.match(/return v\[i\];/g)).toHaveLength(2);
-      expect(code.match(/let keep = /g)).toHaveLength(10);
+      expect(code.match(/let keep = /g)).toHaveLength(11);
     },
+  });
+
+  // A property access that is called, or that tags a template, is called with
+  // its object as `this`. An expression that only evaluates to that property is
+  // not, so it has to keep something around the access when it folds down to it.
+  itBundled("minify/FoldedCalleeKeepsThisUndefined", {
+    files: {
+      "/entry.js": /* js */ `
+        const seen = [];
+        const o = { m() { seen.push(this === undefined ? "undefined" : this === o ? "o" : "other"); } };
+        o.n = o.m;
+        function pure() {}
+        (0, o.m)();
+        (0, o.m)\`x\`;
+        (0, o["m"])\`x\`;
+        (1, 2, o.m)\`x\`;
+        (/* @__PURE__ */ pure(), o.m)();
+        (/* @__PURE__ */ pure(), o.m)\`x\`;
+        (0 || o.m)();
+        (0 || o.m)\`x\`;
+        (1 && o.m)();
+        (1 && o.m)\`x\`;
+        (null ?? o.m)();
+        (null ?? o.m)\`x\`;
+        (1 ? o.m : o.n)();
+        (1 ? o.m : o.n)\`x\`;
+        (0 ? o.n : o.m)();
+        (0 ? o.n : o.m)\`x\`;
+        (typeof pure ? o.m : o.n)();
+        (typeof pure ? o.m : o.n)\`x\`;
+        (function () { const f = o.m; return f\`x\`; })();
+        (function () { const v = pure(); return (0, o.m)\`\${v}\`; })();
+        console.log(seen.length, [...new Set(seen)].join());
+      `,
+    },
+    minifySyntax: true,
+    run: { stdout: "20 undefined" },
   });
 
   // Every top-level statement of /esm.js hoists, so it gets no `init_esm()`

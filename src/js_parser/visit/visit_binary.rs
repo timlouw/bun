@@ -146,6 +146,9 @@ pub struct BinaryExpressionVisitor {
     pub(crate) loc: bun_ast::Loc,
 
     pub(crate) left_used_as: UsedAs,
+    /// The expression is the target of a call or the tag of a template, where
+    /// folding it down to a property access would bind `this`.
+    pub(crate) is_callee: bool,
 }
 
 impl BinaryExpressionVisitor {
@@ -154,17 +157,14 @@ impl BinaryExpressionVisitor {
         p: &mut P<'a, '_, TYPESCRIPT, SCAN_ONLY>,
     ) -> Expr {
         // `v.e: StoreRef<E::Binary>` is the safe arena back-reference (Copy).
-        // Snapshot the handle for the identity check / tail re-wrap, then take
-        // the working `&mut` via `StoreRef::DerefMut` — the arena-backref
-        // invariant is encapsulated there. The borrow is on the `v.e` field
-        // only, so `v.loc` reads below split-borrow cleanly.
+        // Snapshot the handle for the tail re-wrap, then take the working
+        // `&mut` via `StoreRef::DerefMut` — the arena-backref invariant is
+        // encapsulated there. The borrow is on the `v.e` field only, so
+        // `v.loc` reads below split-borrow cleanly.
         let e_handle: StoreRef<E::Binary> = v.e;
-        let e_ptr: *mut E::Binary = e_handle.as_ptr();
         let e_ = &mut *v.e;
 
-        let is_call_target = p
-            .called_binary
-            .is_some_and(|it| core::ptr::eq(it.as_ptr(), e_ptr));
+        let is_callee = v.is_callee;
         let was_anonymous_named_expr = e_.right.is_anonymous_named();
         let prev_decorator_class_name = p.decorator_class_name;
 
@@ -287,7 +287,7 @@ impl BinaryExpressionVisitor {
                     } else {
                         // The left operand has no side effects, but we need to preserve
                         // the comma operator semantics when used as a call target
-                        if is_call_target && e_.right.has_value_for_this_in_call() {
+                        if is_callee && e_.right.has_value_for_this_in_call() {
                             // Keep the comma expression to strip "this" binding
                             e_.left = Expr {
                                 data: prefill::data::ZERO,
@@ -421,7 +421,7 @@ impl BinaryExpressionVisitor {
                         // "(null ?? fn)()" => "fn()"
                         // "(null ?? this.fn)" => "this.fn"
                         // "(null ?? this.fn)()" => "(0, this.fn)()"
-                        if is_call_target && e_.right.has_value_for_this_in_call() {
+                        if is_callee && e_.right.has_value_for_this_in_call() {
                             return Expr::join_with_comma(
                                 Expr {
                                     data: ExprData::ENumber(E::Number::new(0.0)),
@@ -457,7 +457,7 @@ impl BinaryExpressionVisitor {
                         // "(0 || fn)()" => "fn()"
                         // "(0 || this.fn)" => "this.fn"
                         // "(0 || this.fn)()" => "(0, this.fn)()"
-                        if is_call_target && e_.right.has_value_for_this_in_call() {
+                        if is_callee && e_.right.has_value_for_this_in_call() {
                             return Expr::join_with_comma(
                                 Expr {
                                     data: prefill::data::ZERO,
@@ -502,7 +502,7 @@ impl BinaryExpressionVisitor {
                         // "(1 && fn)()" => "fn()"
                         // "(1 && this.fn)" => "this.fn"
                         // "(1 && this.fn)()" => "(0, this.fn)()"
-                        if is_call_target && e_.right.has_value_for_this_in_call() {
+                        if is_callee && e_.right.has_value_for_this_in_call() {
                             return Expr::join_with_comma(
                                 Expr {
                                     data: prefill::data::ZERO,
