@@ -2741,7 +2741,15 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     self.visit_expr(expr);
                     self.is_revisit_for_substitution = prev_substituting;
                 } else {
-                    *expr = result;
+                    // "const y = () => a.b; return y()" => "return (() => a.b)()" => "return a.b"
+                    //
+                    // What a statement holds is there for its value alone, whatever it is.
+                    *expr = match result.data {
+                        js_ast::ExprData::ECall(call) => {
+                            self.maybe_inline_iife(result.loc, &call).unwrap_or(result)
+                        }
+                        _ => result,
+                    };
                 }
                 return true;
             }
@@ -3041,6 +3049,25 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         replacement,
                         replacement_can_be_removed,
                     ) {
+                        // "const y = () => x(); y()" => "(() => x())()" => "x()"
+                        //
+                        // There is no telling here how the call is used. As a call target
+                        // or a template tag a property access would pass "this", and so
+                        // would a name in a "with" statement. Under "typeof" a name that
+                        // nothing declares would no longer throw.
+                        if matches!(done, Substitution::Success(_))
+                            && let Some(value) = self.maybe_inline_iife(expr.loc, &e)
+                            && !value.has_value_for_this_in_call()
+                            && !matches!(
+                                value.data,
+                                js_ast::ExprData::EIdentifier(id)
+                                    if id.must_keep_due_to_with_stmt()
+                                        || self.symbols[id.ref_.inner_index() as usize].kind
+                                            == js_ast::symbol::Kind::Unbound
+                            )
+                        {
+                            return Substitution::Success(value);
+                        }
                         return done;
                     }
 
@@ -3183,6 +3210,102 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 Some(Substitution::Failure(parent))
             }
         }
+    }
+
+    /// "(() => x)()" => "x"
+    ///
+    /// Only when bundling, like the body of an arrow function that is a single
+    /// "return" and the name of a function that nothing reads: `minify_syntax`
+    /// is on for every file that Bun runs, where the function is a frame of a
+    /// stack trace and a part of what `Function.prototype.toString()` prints.
+    pub(crate) fn maybe_inline_iife(&mut self, loc: bun_ast::Loc, call: &E::Call) -> Option<Expr> {
+        if !self.options.bundle {
+            return None;
+        }
+
+        // "const y = () => x; y?.().z" => "(() => x)?.().z" has moved the function to
+        // the start of an optional chain, and without the call the rest of the chain
+        // would have no start. Where the function is written in place the parser has
+        // already made a plain call of it.
+        if call.args.len_u32() != 0 || call.optional_chain.is_some() {
+            return None;
+        }
+
+        // Note: Do not inline async arrow functions as they are not IIFEs. In
+        // particular, they are not necessarily invoked immediately, and any
+        // exceptions involved in their evaluation will be swallowed without
+        // bubbling up to the surrounding context.
+        let js_ast::ExprData::EArrow(arrow) = call.target.data else {
+            return None;
+        };
+        if arrow.args.len() != 0 || arrow.is_async {
+            return None;
+        }
+
+        // An arrow function is where the "var" of a sloppy direct "eval" in its
+        // body goes. Without the function it would go to the function around it.
+        if self.current_scope.contains_direct_eval {
+            return None;
+        }
+
+        let value = match arrow.body.stmts.slice() {
+            // "(() => {})()" => "void 0"
+            [] => return Some(self.new_expr(E::Undefined {}, loc)),
+
+            [stmt] => match stmt.data {
+                // "(() => { return })()" => "void 0"
+                // "(() => { return 123 })()" => "123"
+                js_ast::StmtData::SReturn(ret) => ret
+                    .value
+                    .unwrap_or_else(|| self.new_expr(E::Undefined {}, stmt.loc)),
+
+                // "(() => { x })()" => "void x"
+                js_ast::StmtData::SExpr(s) => self.new_expr(
+                    E::Unary {
+                        op: js_ast::OpCode::UnVoid,
+                        value: s.value,
+                        flags: E::UnaryFlags::empty(),
+                    },
+                    s.value.loc,
+                ),
+
+                _ => return None,
+            },
+
+            _ => return None,
+        };
+
+        // A function or a class that has no name takes one from where it is written:
+        // "const f = (() => () => {})()" leaves it without one, "const f = () => {}"
+        // names it "f".
+        if value.is_anonymous_named() {
+            return None;
+        }
+
+        // An optional chain ends where the function returns. "new (() => a?.b)()()"
+        // must not become "new a?.b()", and the folds of "[a?.b][0]" and
+        // "({ f: a?.b }).f" leave one where it is for the same reason.
+        if !value.can_be_inlined_from_property_access() {
+            return None;
+        }
+
+        // Be careful about "/* @__PURE__ */" comments:
+        //
+        //   OK:  "(() => x)()"                 => "x"
+        //   BAD: "/* @__PURE__ */ (() => x)()" => "x"
+        //
+        // The comment indicates that the function body is eligible for
+        // dead code elimination. Since we don't have a direct AST node
+        // for that, we can't currently unwrap that and preserve the
+        // intent. So if it does have a pure comment, only remove it if
+        // the value itself is already pure.
+        if call.can_be_unwrapped_if_unused == E::CallUnwrap::Never
+            || self.expr_can_be_removed_if_unused(&value)
+        {
+            return Some(value);
+        }
+
+        None
     }
 
     pub(crate) fn prepare_for_visit_pass(&mut self) -> Result<(), crate::Error> {
