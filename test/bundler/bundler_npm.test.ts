@@ -55,7 +55,7 @@ describe("bundler", () => {
           "../entry.tsx",
         ],
         mappings: [
-          ["react.development.js:524:'getContextName'", "1:5659:at"],
+          ["react.development.js:524:'getContextName'", "1:5614:at"],
           ["react.development.js:2495:'actScopeDepth'", "23:4082:or++"],
           ["react.development.js:696:''Component'", '1:7721:\'Component "%s"'],
           ["entry.tsx:6:'\"Content-Type\"'", '100:18811:"Content-Type"'],
