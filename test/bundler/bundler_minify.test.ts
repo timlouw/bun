@@ -2127,6 +2127,117 @@ describe("bundler", () => {
     },
   });
 
+  // "let a = undefined" => "let a". Each case is the body of a function and what
+  // the bundle has for it.
+  const letUndefinedCases: [input: string, output: string][] = [
+    // The cases of esbuild's TestMangleInitializer
+    ["const v = undefined; sink(() => v, () => v)", "sink(() => { return; }, () => { return; });"],
+    ["let v = undefined; sink(() => v)", "let v; sink(() => v);"],
+    ["let {} = undefined", "let {} = void 0;"],
+    ["let [] = undefined", "let [] = void 0;"],
+    ["var v = undefined; sink(() => v)", "var v = void 0; sink(() => v);"],
+    ["var {} = undefined", "var {} = void 0;"],
+    ["var [] = undefined", "var [] = void 0;"],
+
+    ["let v = void 0; sink(() => v)", "let v; sink(() => v);"],
+    ["let v = undefined, w = 1, u = undefined; sink(() => v + w + u)", "let v, w = 1, u; sink(() => v + w + u);"],
+    ["for (;;) { let v = undefined; arg0(() => v); v = 1 }", "for (;; ) { let v; arg0(() => v), v = 1; }"],
+    [
+      "switch (arg0) { case 0: let v = undefined; arg0(() => v); case 1: v = 1 }",
+      "switch (arg0) { case 0: let v; arg0(() => v); case 1: v = 1; }",
+    ],
+
+    // A let without a value is undefined where it is read once
+    ["let v = undefined; return v", "return void 0;"],
+    ["let v; return v", "return void 0;"],
+    ["let v; return arg0(v)", "return arg0(void 0);"],
+    ["let v = undefined; return arg0(v)", "return arg0(void 0);"],
+    ["let v; v = arg0; return v", "let v; return v = arg0, v;"],
+    ["let v; v = arg0()", "let v; v = arg0();"],
+    ["let v; arg0(); return v", "let v; return arg0(), v;"],
+    ["let v; v++; return 1", "let v; return v++, 1;"],
+    ["let v; return () => v", "let v; return () => v;"],
+  ];
+  itBundled("minify/LetUndefinedIsImplicit", {
+    files: {
+      "/entry.js": letUndefinedCases
+        .map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`)
+        .join("\n"),
+    },
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      const head = (i: number) => `function f${i}(arg0, arg1) {`;
+      const printed = letUndefinedCases.map(([input], i) => {
+        const start = code.indexOf(head(i)) + head(i).length;
+        const end = i + 1 < letUndefinedCases.length ? code.indexOf(head(i + 1)) : code.lastIndexOf("export {");
+        const body = code.slice(start, end).trim().replace(/\}$/, "");
+        return [input, body.replaceAll(/\s+/g, " ").trim()];
+      });
+      expect(printed).toEqual(letUndefinedCases);
+    },
+  });
+
+  // A `let` starts out undefined on every turn of a loop, so the value need not
+  // be written. A `var` keeps what it had when its declaration runs again, and
+  // an exported member of a namespace is a property that the assignment makes.
+  itBundled("minify/LetUndefinedKeepsBehavior", {
+    files: {
+      "/entry.ts": /* ts */ `
+        function lets() {
+          const seen = [];
+          for (let i = 0; i < 3; i++) { let c = undefined; seen.push(c); c = i; seen.push(c); }
+          return seen.join();
+        }
+        function vars() {
+          const seen = [];
+          for (let i = 0; i < 3; i++) { var c = undefined; seen.push(c); c = i; seen.push(c); }
+          return seen.join();
+        }
+        function readOnce(f) { let x; return f(x); }
+        function laterCase(n) { switch (n) { case 0: let z = undefined; case 1: try { return String(z); } catch (e) { return e.constructor.name; } } }
+        namespace N { export let member = undefined; let local = undefined; export const read = () => local; }
+        export let exported = undefined;
+        console.log(lets());
+        console.log(vars());
+        console.log(readOnce(String), laterCase(0), laterCase(1));
+        console.log("member" in N, N.read(), exported);
+      `,
+    },
+    minifySyntax: true,
+    run: { stdout: ",0,,1,,2\n,0,,1,,2\nundefined undefined ReferenceError\ntrue undefined undefined" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("let c;");
+      expect(code).toContain("var c = void 0");
+      expect(code).toContain("N.member = void 0");
+      expect(code).toContain("let local;");
+      // At the top level of a bundle a `let` is a `var`. Nothing can have given it
+      // a value before its declaration runs, which happens once.
+      expect(code).toContain("var exported;");
+    },
+  });
+
+  // Gated on bundling, like the collapse of an arrow body to an expression. The
+  // runtime transpiler (`bun run`/`bun test`) forces minify-syntax on but never
+  // bundles, and there the value is a part of what
+  // `Function.prototype.toString()` prints.
+  itBundled("minify/LetUndefinedKeptWhenNotBundling", {
+    files: {
+      "/entry.js": /* js */ `
+        export function written() { let a = undefined; return () => a; }
+        export function readOnce(f) { let b; return f(b); }
+      `,
+    },
+    bundling: false,
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("let a = void 0");
+      expect(code).toMatch(/let b;\s*return f\(b\)/);
+    },
+  });
+
   // A single-use `let` is substituted into whichever child of the next
   // expression reads it. `a` is used where the substitution must happen;
   // `keep` where a side effect in between must block it.
@@ -2239,6 +2350,205 @@ describe("bundler", () => {
     run: { stdout: "20 undefined" },
   });
 
+  // An arrow function that takes nothing and is called where it is written is
+  // replaced by what it returns: "(() => x)()" => "x". Each case is the body of a
+  // function and what the bundle has for it.
+  const calledArrowCases: [input: string, output: string][] = [
+    // The cases of esbuild's TestMangleIIFE
+    ["var v = (() => {})()", "var v = void 0;"],
+    ["(() => a)()", "a;"],
+    ["(() => a())()", "a();"],
+    ["(() => { a() })()", "a();"],
+    ["(() => { return a() })()", "a();"],
+    ["(() => {})()", ""],
+    ["(() => { let b = a; b() })()", "a();"],
+    ["(() => { let b = a; return b() })()", "a();"],
+    ["(() => { return x })()", "x;"],
+    ["(() => { x })()", "x;"],
+    ["return (() => arg0)()", "return arg0;"],
+    ["return (() => { return arg0 })()", "return arg0;"],
+    ["return (() => { arg0() })()", "return void arg0();"],
+    ["/* @__PURE__ */ (() => x)()", ""],
+    ["/* @__PURE__ */ (() => x)(y, z)", "y, z;"],
+    ["let x = () => { let y = () => z(); y() }; return x", "return () => { z(); };"],
+    ["let x = () => { let y = () => { z() }; y() }; return x", "return () => { z(); };"],
+    [
+      "let x = () => { let y = () => { z() }; let v = y(); foo(v) }; return x",
+      "return () => { let v = void z(); foo(v); };",
+    ],
+
+    // A function that is not called at once, or that is handed something
+    ["(async () => { a() })()", "(async () => { a(); })();"],
+    ["(function() { a() })()", "(function() { a(); })();"],
+    ["return ((p) => p)()", "return ((p) => p)();"],
+    ["return ((...p) => p)()", "return ((...p) => p)();"],
+    ["return ((p = 1) => p)()", "return ((p = 1) => p)();"],
+    ["return (() => arg0)(arg1)", "return (() => arg0)(arg1);"],
+    ["let y = async () => arg0; return y()", "return (async () => arg0)();"],
+    ["let y = () => arg0; return y(arg1)", "return (() => arg0)(arg1);"],
+
+    // What an arrow function takes from around it stays what it was
+    ["return (() => this)()", "return this;"],
+    ["return (() => arguments)()", "return arguments;"],
+    ["return (() => new.target)()", "return new.target;"],
+
+    // A call marked as pure keeps its function unless the value is pure too
+    ["y = /* @__PURE__ */ (() => x())()", "y = /* @__PURE__ */ (() => x())();"],
+    ["return /* @__PURE__ */ (() => arg0)()", "return arg0;"],
+    ["let v = /* @__PURE__ */ (() => arg0())(); return [v, v]", "let v = /* @__PURE__ */ (() => arg0())(); return [v, v];"],
+    ["let y = () => arg0(); return /* @__PURE__ */ y()", "return /* @__PURE__ */ (() => arg0())();"],
+
+    // The value must not become a reference where the call was none
+    ["return (() => arg0.method)()()", "return (0, arg0.method)();"],
+    ["return (() => arg0[arg1])()()", "return (0, arg0[arg1])();"],
+    ["return (() => arg0.method)()`x`", "return (() => arg0.method)()`x`;"],
+    ["return (() => arg0)()`x`", "return arg0`x`;"],
+    ["return (() => arg0)()()", "return arg0();"],
+    ["return (() => arg0.method)().call(arg1)", "return arg0.method.call(arg1);"],
+    ["return delete (() => arg0.prop)()", "return delete (() => arg0.prop)();"],
+    ["return typeof (() => unbound)()", "return typeof (0, unbound);"],
+    ["return typeof (() => arg0)()", "return typeof arg0;"],
+    ["return (() => eval)()(arg0)", "return (0, eval)(arg0);"],
+    ["return new ((() => arg0())())()", "return new (arg0());"],
+    ["return (() => arg0.a)().b", "return arg0.a.b;"],
+
+    // An optional chain ends where the function returns
+    ["return (() => arg0?.a)().b", "return (() => arg0?.a)().b;"],
+    ["return (() => arg0?.[arg1])()", "return (() => arg0?.[arg1])();"],
+    ["return (() => arg0?.())()", "return (() => arg0?.())();"],
+    ["return (() => arg0?.a.b)()()", "return (() => arg0?.a.b)()();"],
+    ["return new ((() => arg0?.a)())()", "return new ((() => arg0?.a)());"],
+    ["return (() => arg0?.a())()`x`", "return (() => arg0?.a())()`x`;"],
+    ["return (() => (arg0?.a, arg1))()", "return arg0?.a, arg1;"],
+
+    // A function or a class without a name would take one from where it is written
+    ["let v = (() => () => arg0)(); return [v, v]", "let v = (() => () => arg0)(); return [v, v];"],
+    ["return (() => () => arg0)()", "return (() => () => arg0)();"],
+    ["return (() => function() {})()", "return (() => function() {})();"],
+    ["return (() => class {})()", "return (() => class { })();"],
+    ["return (() => function named() { return named })()", "return function named() { return named; };"],
+    ["return (() => (0, () => arg0))()", "return (() => () => arg0)();"],
+
+    // A function that has a directive of its own
+    ["return (() => { 'use strict'; return arg0 })()", 'return (() => { "use strict"; return arg0; })();'],
+
+    // After a single-use function has moved to its call
+    ["let y = () => arg0(); return y()", "return arg0();"],
+    ["let y = () => arg0; return y()", "return arg0;"],
+    ["let y = () => { arg0() }; y()", "arg0();"],
+    ["let y = () => { arg0() }; y(); return 1", "return arg0(), 1;"],
+    ["let y = () => {}; y()", ""],
+    ["let y = () => arg0.method; return y()", "return arg0.method;"],
+    ["let y = () => arg0.method; if (y()) return 1", "if (arg0.method) return 1;"],
+    ["let y = () => arg0.method; let v = y(); return v + v", "let v = arg0.method; return v + v;"],
+    ["let y = () => arg0.method; throw y()", "throw arg0.method;"],
+    ["let y = () => arg0.method; y()", "arg0.method;"],
+    ["let y = () => unbound; return y()", "return unbound;"],
+    ["let y = () => arg0.method; return typeof y()", "return typeof arg0.method;"],
+    ["let y = () => unbound; return typeof y()", "return typeof (0, unbound);"],
+
+    // Inside a larger expression there is no telling how the call is used
+    ["let y = () => arg0.method; return y()()", "return (() => arg0.method)()();"],
+    ["let y = () => arg0.method; return y()`x`", "return (() => arg0.method)()`x`;"],
+    ["let y = () => arg0.method; return [y()]", "return [(() => arg0.method)()];"],
+    ["let y = () => unbound; return [typeof y()]", "return [typeof (() => unbound)()];"],
+    ["let y = () => arg0 + arg1; return [y()]", "return [arg0 + arg1];"],
+
+    // What a variable is moved into is visited again
+    ["let y = [1]; return y + (() => arg0.method)()()", "return [1] + (0, arg0.method)();"],
+    ["let y = [1]; return y + (() => arg0.method)()`x`", "return [1] + (() => arg0.method)()`x`;"],
+    ["let y = [1]; return y + typeof (() => unbound)()", "return [1] + typeof (0, unbound);"],
+
+    // No call is put in tail position that the source has elsewhere
+    ["let v = (() => arg0())(); return v", "let v = arg0(); return v;"],
+    ["let y = () => arg0(); let v = y(); return v", "let v = arg0(); return v;"],
+    ["return (() => new Error())()", "return new Error;"],
+    ["let v = (() => new Error())(); return v", "return new Error;"],
+  ];
+  itBundled("minify/CalledArrowIsUnwrapped", {
+    files: {
+      "/entry.js": calledArrowCases
+        .map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`)
+        .join("\n"),
+    },
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      const head = (i: number) => `function f${i}(arg0, arg1) {`;
+      const printed = calledArrowCases.map(([input], i) => {
+        const start = code.indexOf(head(i)) + head(i).length;
+        const end = i + 1 < calledArrowCases.length ? code.indexOf(head(i + 1)) : code.lastIndexOf("export {");
+        const body = code.slice(start, end).trim().replace(/\}$/, "");
+        return [input, body.replaceAll(/\s+/g, " ").trim()];
+      });
+      expect(printed).toEqual(calledArrowCases);
+    },
+  });
+
+  // The "var" of a sloppy direct eval belongs to the arrow function, so a scope
+  // with a direct eval keeps its functions.
+  itBundled("minify/CalledArrowKeepsTheVarOfEval", {
+    files: {
+      "/entry.cjs": /* js */ `
+        function inside() { (() => eval("var leaked = 1"))(); return typeof leaked; }
+        console.log(inside());
+      `,
+    },
+    format: "cjs",
+    minifySyntax: true,
+    run: { stdout: "undefined" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain('(() => eval("var leaked = 1"))()');
+    },
+  });
+
+  // A name that a "with" statement may answer is called on its object:
+  // "with (o) m()" is "o.m()", and "with (o) (() => m)()()" is not.
+  itBundled("minify/CalledArrowInWithStatement", {
+    files: {
+      "/entry.cjs": /* js */ `
+        const o = { m() { return this === o ? "o" : "not o"; } };
+        function callee() { with (o) return (() => m)()(); }
+        function tag() { with (o) return (() => m)()\`x\`; }
+        function moved() { with (o) { let y = () => m; return [y()()]; } }
+        function value() { with (o) return (() => m)() === o.m; }
+        console.log(callee(), tag(), moved()[0], value());
+      `,
+    },
+    format: "cjs",
+    minifySyntax: true,
+    run: { stdout: "not o not o not o true" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("(() => m)()()");
+      expect(code).toContain("(() => m)()`x`");
+      expect(code).toContain("[(() => m)()()]");
+      // Where its value is all that is asked for, the function goes away.
+      expect(code).toContain("m === o.m");
+    },
+  });
+
+  // Gated on bundling, like the collapse of an arrow body to an expression. The
+  // runtime transpiler (`bun run`/`bun test`) forces minify-syntax on but never
+  // bundles, and there the function is a frame of a stack trace and a part of
+  // what `Function.prototype.toString()` prints.
+  itBundled("minify/CalledArrowKeptWhenNotBundling", {
+    files: {
+      "/entry.js": /* js */ `
+        export const direct = (a) => (() => a)();
+        export function moved(a) { const y = () => { a(); }; y(); }
+      `,
+    },
+    bundling: false,
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("(() => a)()");
+      expect(code).toMatch(/\(\(\) => \{\s*a\(\);?\s*\}\)\(\)/);
+    },
+  });
+
   // An arrow function that is called where it is written goes away, and what it
   // returned stands where the call stood. There the value must stay a value: no
   // `this` for a call of it, nothing to delete, and no name that `typeof` forgives.
@@ -2282,7 +2592,7 @@ describe("bundler", () => {
             function made() { return new Error("made"); }
             function direct() { const error = (() => new Error("direct"))(); return error; }
             function through() { const error = (() => made())(); return error; }
-            return [/\bdirect\b/.test(direct().stack), /\bthrough\b/.test(through().stack)].join();
+            return [direct().stack.includes("at direct ("), through().stack.includes("at through (")].join();
           },
         };
         for (const [name, run] of Object.entries(cases)) console.log(name, run.call({}, 1));
@@ -2327,37 +2637,6 @@ describe("bundler", () => {
       // The ones that must stay are there.
       expect(code).toContain("delete (() => d.p)()");
       expect(code).toContain("(() => o.m)()`x`");
-    },
-  });
-
-  // A `let` starts out undefined, so the value need not be written. A `var`
-  // keeps what it had when the declaration runs again, and so keeps its value.
-  itBundled("minify/LetStartsUndefined", {
-    files: {
-      "/entry.js": /* js */ `
-        function lets() {
-          const seen = [];
-          for (let i = 0; i < 3; i++) { let c = undefined; seen.push(c); c = i; seen.push(c); }
-          return seen.join();
-        }
-        function vars() {
-          const seen = [];
-          for (let i = 0; i < 3; i++) { var c = undefined; seen.push(c); c = i; seen.push(c); }
-          return seen.join();
-        }
-        function readOnce(f) { let x; return f(x); }
-        function laterCase(n) { switch (n) { case 0: let z = undefined; case 1: try { return String(z); } catch (e) { return e.constructor.name; } } }
-        console.log(lets());
-        console.log(vars());
-        console.log(readOnce(String), laterCase(0), laterCase(1));
-      `,
-    },
-    minifySyntax: true,
-    run: { stdout: ",0,,1,,2\n,0,,1,,2\nundefined undefined ReferenceError" },
-    onAfterBundle(api) {
-      const code = api.readFile("/out.js");
-      expect(code).toContain("let c;");
-      expect(code).toContain("var c = void 0");
     },
   });
 
