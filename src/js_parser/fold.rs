@@ -532,7 +532,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                             //   2) Not a method, not a computed property
                             if obj.properties.len_u32() == 1
                                 && !used_as.is_assigned_or_deleted()
-                                && used_as != UsedAs::CallTarget
+                                && !used_as.is_callee()
                             {
                                 let prop: &G::Property = &obj.properties.slice()[0];
                                 if let (Some(value), Some(key)) = (prop.value, prop.key) {
