@@ -442,7 +442,8 @@ describe("bytecode cache portability", () => {
   // Last moved on every platform at once by a new instruction of JavaScriptCore (op_call_varargs_with_spread): a call
   // with a spread argument among other arguments, `f(a, ...b)`, is that one instruction, and every opcode behind it in
   // the list has another number. Every hash of bytecode, and the sizes of the sources with such a call (records.js,
-  // typescript.js, and seven bundles): 8 to 248 bytes less.
+  // typescript.js, and seven bundles): 8 to 248 bytes less. After that, the three `--minify` bundles moved with the
+  // minifier: a nested scope takes the name of an outer binding that it does not read.
   function expectOutputs(outputs: Record<string, unknown>) {
     expect(
       outputs,
@@ -458,21 +459,21 @@ describe("bytecode cache portability", () => {
           "sha256": "2a5d62fb4ca9d107e3a5bb2abe6a73f3c859a6f1a91c6c3d77653cb8c2053361",
         },
         "bun build --bytecode --minify all.js": {
-          "js": "997cd9f623e21f9ff1b9f383b63371d53b808b74371bdd5ebca462add8da89db",
+          "js": "67514995c74bb3ac8fca5120b4d7f18e753a777a158fa0d9df0f89c1ce190688",
           "jsc": {
             "bytes": 1727160,
             "sha256": "3008255086e5e42e12bb3a10a404f68b6afc14ed077f9c61d4d29fdbb84c91f0",
           },
         },
         "bun build --bytecode --minify features.js": {
-          "js": "4987c5357aa981b9377c173749b78cf1d8cb49b494727665d7220eee55cdcc46",
+          "js": "b0936afb076e902a2a29852c1f06bd1987e7e734f95a263b63c69c6a4039668e",
           "jsc": {
             "bytes": 41992,
             "sha256": "a32ab3f86bfa5ca6d25f778126fb5d6b7234c326ecd04094bb820af61a88d760",
           },
         },
         "bun build --bytecode --minify records.js": {
-          "js": "eba33198824cc48f618cb7be37d1321a9fa2daa7b3a1dee17bc67e9e81fc5a62",
+          "js": "8ca719a98b4813c2cab22c63fef23d5fdb74bb01c05c7fc79c26bd5bc31b4d23",
           "jsc": {
             "bytes": 79504,
             "sha256": "08bc04569aa16154a027cef5738ffbedafe3139690a45d9f520ea9dd0fb59c09",
