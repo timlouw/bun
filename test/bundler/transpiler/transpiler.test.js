@@ -4343,6 +4343,16 @@ console.log(resolve.length)
     ts.expectParseError("new a?.()", newError);
     ts.expectParseError("new (a?.b)?.c", newError);
     ts.expectParseError("a?.b`x`", "Template literals cannot have an optional chain as a tag");
+
+    // One error for a chain, and not one for each "?." of it
+    let error;
+    try {
+      ts.parsed("new a?.b?.c.d?.[e]()", false, false);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).not.toBeInstanceOf(AggregateError);
+    expect(error.message).toBe(newError);
   });
 
   it("useDefineForConst TypeScript class initialization", () => {
