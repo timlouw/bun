@@ -1914,6 +1914,323 @@ describe("bundler", () => {
     },
   });
 
+  // An arrow function that takes nothing and is called where it is written is
+  // replaced by what it returns: "(() => x)()" => "x". Each case is the body of a
+  // function and what the bundle has for it.
+  const calledArrowCases: [input: string, output: string][] = [
+    // The cases of esbuild's TestMangleIIFE
+    ["var v = (() => {})()", "var v = void 0;"],
+    ["(() => a)()", "a;"],
+    ["(() => a())()", "a();"],
+    ["(() => { a() })()", "a();"],
+    ["(() => { return a() })()", "a();"],
+    ["(() => {})()", ""],
+    ["(() => { let b = a; b() })()", "a();"],
+    ["(() => { let b = a; return b() })()", "a();"],
+    ["(() => { return x })()", "x;"],
+    ["(() => { x })()", "x;"],
+    ["return (() => arg0)()", "return arg0;"],
+    ["return (() => { return arg0 })()", "return arg0;"],
+    ["return (() => { arg0() })()", "return void arg0();"],
+    ["/* @__PURE__ */ (() => x)()", ""],
+    ["/* @__PURE__ */ (() => x)(y, z)", "y, z;"],
+    ["let x = () => { let y = () => z(); y() }; return x", "return () => { z(); };"],
+    ["let x = () => { let y = () => { z() }; y() }; return x", "return () => { z(); };"],
+    [
+      "let x = () => { let y = () => { z() }; let v = y(); foo(v) }; return x",
+      "return () => { let v = void z(); foo(v); };",
+    ],
+
+    // A function that is not called at once, or that is handed something
+    ["(async () => { a() })()", "(async () => { a(); })();"],
+    ["(function() { a() })()", "(function() { a(); })();"],
+    ["return ((p) => p)()", "return ((p) => p)();"],
+    ["return ((...p) => p)()", "return ((...p) => p)();"],
+    ["return ((p = 1) => p)()", "return ((p = 1) => p)();"],
+    ["return (() => arg0)(arg1)", "return (() => arg0)(arg1);"],
+    ["let y = async () => arg0; return y()", "return (async () => arg0)();"],
+    ["let y = () => arg0; return y(arg1)", "return (() => arg0)(arg1);"],
+
+    // What an arrow function takes from around it stays what it was
+    ["return (() => this)()", "return this;"],
+    ["return (() => arguments)()", "return arguments;"],
+    ["return (() => new.target)()", "return new.target;"],
+
+    // A call marked as pure keeps its function unless the value is pure too
+    ["y = /* @__PURE__ */ (() => x())()", "y = /* @__PURE__ */ (() => x())();"],
+    ["return /* @__PURE__ */ (() => arg0)()", "return arg0;"],
+    ["let v = /* @__PURE__ */ (() => arg0())(); return [v, v]", "let v = /* @__PURE__ */ (() => arg0())(); return [v, v];"],
+    ["let y = () => arg0(); return /* @__PURE__ */ y()", "return /* @__PURE__ */ (() => arg0())();"],
+
+    // The value must not become a reference where the call was none
+    ["return (() => arg0.method)()()", "return (0, arg0.method)();"],
+    ["return (() => arg0[arg1])()()", "return (0, arg0[arg1])();"],
+    ["return (() => arg0.method)()`x`", "return (() => arg0.method)()`x`;"],
+    ["return (() => arg0)()`x`", "return arg0`x`;"],
+    ["return (() => arg0)()()", "return arg0();"],
+    ["return (() => arg0.method)().call(arg1)", "return arg0.method.call(arg1);"],
+    ["return delete (() => arg0.prop)()", "return delete (() => arg0.prop)();"],
+    ["return typeof (() => unbound)()", "return typeof (0, unbound);"],
+    ["return typeof (() => arg0)()", "return typeof arg0;"],
+    ["return (() => eval)()(arg0)", "return (0, eval)(arg0);"],
+    ["return new ((() => arg0())())()", "return new (arg0());"],
+    ["return (() => arg0.a)().b", "return arg0.a.b;"],
+
+    // An optional call of a function is a call of it, and a chain may start at what it returns
+    ["return (() => arg0)?.()", "return arg0;"],
+    ["return (() => arg0)?.().b", "return arg0.b;"],
+    ["return (() => arg0.method)?.()()", "return (0, arg0.method)();"],
+    ["return (() => arg0)()?.b", "return arg0?.b;"],
+    ["return (() => arg0.method)()?.()", "return (0, arg0.method)?.();"],
+    ["let y = () => arg0; return y?.()", "return (() => arg0)?.();"],
+    ["let y = () => arg0; return y?.().b", "return (() => arg0)?.().b;"],
+
+    // An optional chain ends where the function returns
+    ["return (() => arg0?.a)().b", "return (() => arg0?.a)().b;"],
+    ["return (() => arg0?.[arg1])()", "return (() => arg0?.[arg1])();"],
+    ["return (() => arg0?.())()", "return (() => arg0?.())();"],
+    ["return (() => arg0?.a.b)()()", "return (() => arg0?.a.b)()();"],
+    ["return new ((() => arg0?.a)())()", "return new ((() => arg0?.a)());"],
+    ["return (() => arg0?.a())()`x`", "return (() => arg0?.a())()`x`;"],
+    ["return (() => (arg0?.a, arg1))()", "return arg0?.a, arg1;"],
+
+    // A function or a class without a name would take one from where it is written
+    ["let v = (() => () => arg0)(); return [v, v]", "let v = (() => () => arg0)(); return [v, v];"],
+    ["return (() => () => arg0)()", "return (() => () => arg0)();"],
+    ["return (() => function() {})()", "return (() => function() {})();"],
+    ["return (() => class {})()", "return (() => class { })();"],
+    ["return (() => function named() { return named })()", "return function named() { return named; };"],
+    ["return (() => (0, () => arg0))()", "return (() => () => arg0)();"],
+
+    // A function that has a directive of its own
+    ["return (() => { 'use strict'; return arg0 })()", 'return (() => { "use strict"; return arg0; })();'],
+
+    // After a single-use function has moved to its call
+    ["let y = () => arg0(); return y()", "return arg0();"],
+    ["let y = () => arg0; return y()", "return arg0;"],
+    ["let y = () => { arg0() }; y()", "arg0();"],
+    ["let y = () => { arg0() }; y(); return 1", "return arg0(), 1;"],
+    ["let y = () => {}; y()", ""],
+    ["let y = () => arg0.method; return y()", "return arg0.method;"],
+    ["let y = () => arg0.method; if (y()) return 1", "if (arg0.method) return 1;"],
+    ["let y = () => arg0.method; let v = y(); return v + v", "let v = arg0.method; return v + v;"],
+    ["let y = () => arg0.method; throw y()", "throw arg0.method;"],
+    ["let y = () => arg0.method; y()", "arg0.method;"],
+    ["let y = () => unbound; return y()", "return unbound;"],
+    ["let y = () => arg0.method; return typeof y()", "return typeof arg0.method;"],
+    ["let y = () => unbound; return typeof y()", "return typeof (0, unbound);"],
+
+    // What a substitution leaves without an effect goes the same way
+    ["let y = 2; y < 1", ""],
+
+    // Inside a larger expression there is no telling how the call is used
+    ["let y = () => arg0.method; return y()()", "return (() => arg0.method)()();"],
+    ["let y = () => arg0.method; return y()`x`", "return (() => arg0.method)()`x`;"],
+    ["let y = () => arg0.method; return [y()]", "return [(() => arg0.method)()];"],
+    ["let y = () => unbound; return [typeof y()]", "return [typeof (() => unbound)()];"],
+    ["let y = () => arg0 + arg1; return [y()]", "return [arg0 + arg1];"],
+
+    // What a variable is moved into is visited again
+    ["let y = [1]; return y + (() => arg0.method)()()", "return [1] + (0, arg0.method)();"],
+    ["let y = [1]; return y + (() => arg0.method)()`x`", "return [1] + (() => arg0.method)()`x`;"],
+    ["let y = [1]; return y + typeof (() => unbound)()", "return [1] + typeof (0, unbound);"],
+
+    // No call is put in tail position that the source has elsewhere
+    ["let v = (() => arg0())(); return v", "let v = arg0(); return v;"],
+    ["let y = () => arg0(); let v = y(); return v", "let v = arg0(); return v;"],
+    ["return (() => new Error())()", "return new Error;"],
+    ["let v = (() => new Error())(); return v", "return new Error;"],
+  ];
+  itBundled("minify/CalledArrowIsUnwrapped", {
+    files: {
+      "/entry.js": calledArrowCases
+        .map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`)
+        .join("\n"),
+    },
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      const head = (i: number) => `function f${i}(arg0, arg1) {`;
+      const printed = calledArrowCases.map(([input], i) => {
+        const start = code.indexOf(head(i)) + head(i).length;
+        const end = i + 1 < calledArrowCases.length ? code.indexOf(head(i + 1)) : code.lastIndexOf("export {");
+        const body = code.slice(start, end).trim().replace(/\}$/, "");
+        return [input, body.replaceAll(/\s+/g, " ").trim()];
+      });
+      expect(printed).toEqual(calledArrowCases);
+    },
+  });
+
+  // The "var" of a sloppy direct eval belongs to the arrow function, so a scope
+  // with a direct eval keeps its functions.
+  itBundled("minify/CalledArrowKeepsTheVarOfEval", {
+    files: {
+      "/entry.cjs": /* js */ `
+        function inside() { (() => eval("var leaked = 1"))(); return typeof leaked; }
+        console.log(inside());
+      `,
+    },
+    format: "cjs",
+    minifySyntax: true,
+    run: { stdout: "undefined" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain('(() => eval("var leaked = 1"))()');
+    },
+  });
+
+  // A name that a "with" statement may answer is called on its object:
+  // "with (o) m()" is "o.m()", and "with (o) (() => m)()()" is not.
+  itBundled("minify/CalledArrowInWithStatement", {
+    files: {
+      "/entry.cjs": /* js */ `
+        const o = { m() { return this === o ? "o" : "not o"; } };
+        function callee() { with (o) return (() => m)()(); }
+        function tag() { with (o) return (() => m)()\`x\`; }
+        function moved(m) { with (o) { let y = () => m; return [y()()]; } }
+        function value() { with (o) return (() => m)() === o.m; }
+        console.log(callee(), tag(), moved()[0], value());
+      `,
+    },
+    format: "cjs",
+    minifySyntax: true,
+    run: { stdout: "not o not o not o true" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("(() => m)()()");
+      expect(code).toContain("(() => m)()`x`");
+      expect(code).toContain("[(() => m)()()]");
+      // Where its value is all that is asked for, the function goes away.
+      expect(code).toContain("m === o.m");
+    },
+  });
+
+  // Gated on bundling, like the collapse of an arrow body to an expression. The
+  // runtime transpiler (`bun run`/`bun test`) forces minify-syntax on but never
+  // bundles, and there the function is a frame of a stack trace and a part of
+  // what `Function.prototype.toString()` prints.
+  itBundled("minify/CalledArrowKeptWhenNotBundling", {
+    files: {
+      "/entry.js": /* js */ `
+        export const direct = (a) => (() => a)();
+        export function moved(a) { const y = () => { a(); }; y(); }
+        export function leftover() { let y = 2; y < 1; }
+      `,
+    },
+    bundling: false,
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("(() => a)()");
+      expect(code).toMatch(/\(\(\) => \{\s*a\(\);?\s*\}\)\(\)/);
+      expect(code).toContain("!1;");
+    },
+  });
+
+  itBundled("minify/CalledArrowKeptWhenNotMinifying", {
+    files: {
+      "/entry.js": /* js */ `
+        export const direct = (a) => (() => a)();
+      `,
+    },
+    onAfterBundle(api) {
+      expect(api.readFile("/out.js")).toContain("(() => a)()");
+    },
+  });
+
+  // An arrow function that is called where it is written goes away, and what it
+  // returned stands where the call stood. There the value must stay a value: no
+  // `this` for a call of it, nothing to delete, and no name that `typeof` forgives.
+  itBundled("minify/ImmediatelyInvokedArrowKeepsBehavior", {
+    files: {
+      "/entry.js": /* js */ `
+        const o = { p: 1, m() { return this === undefined ? "undefined" : this === o ? "o" : typeof this; } };
+        const log = [];
+        const cases = {
+          callee() { return [(() => o.m)()(), (() => o["m"])()(), (() => { return o.m; })()()].join(); },
+          tag() { return (() => o.m)()\`x\`; },
+          deleted() { const d = { p: 1 }; return [delete (() => d.p)(), "p" in d].join(); },
+          typeofOfNoName() { try { return typeof (() => nothingDeclaresThis)(); } catch (e) { return e.constructor.name; } },
+          typeofAfterSubstitution() { try { const y = () => nothingDeclaresThis; return typeof y(); } catch (e) { return e.constructor.name; } },
+          indirectEval() { var local = "local"; return (() => eval)()("typeof local"); },
+          calleeAfterSubstitution() { const y = () => o.m; return y()(); },
+          tagAfterSubstitution() { const y = () => o.m; return y()\`x\`; },
+          statement() { const y = () => { log.push("ran"); }; y(); return log.length; },
+          thisAndArguments() { return [(() => this)() === this, (() => arguments)().length].join(); },
+          constructed() { class A { constructor() { this.v = 1; } } const f = () => A; return [new ((() => A)())().v, new ((() => f())())().v].join(); },
+          chainEnds() { const a = null; try { return (() => a?.b)().c; } catch (e) { return e.constructor.name; } },
+          chainConstructed() { const a = { b: class { v = 7; } }; return new ((() => a?.b)())().v; },
+          chainAsTag() { const a = { b: () => strings => strings[0] }; return (() => a?.b())()\`x\`; },
+          optionalCalls() { const y = () => o.m; return [(() => o.m)?.()(), (() => o)()?.p, (() => o.m)()?.(), y?.()()].join(); },
+          notAtOnce() { return (async () => 1)() instanceof Promise; },
+          handedSomething() { return [((a) => a)(), ((...r) => r.length)(), (() => 7)(8)].join(); },
+          nested() { return (() => (() => (() => 3)())())(); },
+          counted() { let n = 0; (() => { n++; })(); (() => n++)(); (() => {})(); return n; },
+          returnsNothing() { return String((() => { log.length; })()); },
+          inOrder() { const out = []; out.push(1); (() => { out.push(2); })(); out.push(3); return out.join(""); },
+          thrown() { try { (() => { throw new Error("x"); })(); } catch (e) { return e.message; } },
+          pure() { let n = 0; const v = /* @__PURE__ */ (() => ++n)(); return [v, n].join(); },
+          unnamed() {
+            const a = (() => () => 1)(), b = (() => function () {})(), c = (() => class {})();
+            let d; d = (() => () => 1)();
+            const holder = { k: (() => () => 1)() };
+            const y = () => () => 1; const e = y();
+            return JSON.stringify([a.name, b.name, c.name, d.name, holder.k.name, e.name]);
+          },
+          visitedAgain() { const b = [1]; return [b.length + (() => o.m)()(), b.length + (() => o.m)()\`x\`].join(); },
+          inTheStack() {
+            function made() { return new Error("made"); }
+            function direct() { const error = (() => new Error("direct"))(); return error; }
+            function through() { const error = (() => made())(); return error; }
+            return [direct().stack.includes("at direct ("), through().stack.includes("at through (")].join();
+          },
+        };
+        for (const [name, run] of Object.entries(cases)) console.log(name, run.call({}, 1));
+      `,
+    },
+    minifySyntax: true,
+    run: {
+      stdout: [
+        "callee undefined,undefined,undefined",
+        "tag undefined",
+        "deleted true,true",
+        "typeofOfNoName ReferenceError",
+        "typeofAfterSubstitution ReferenceError",
+        "indirectEval undefined",
+        "calleeAfterSubstitution undefined",
+        "tagAfterSubstitution undefined",
+        "statement 1",
+        "thisAndArguments true,1",
+        "constructed 1,1",
+        "chainEnds TypeError",
+        "chainConstructed 7",
+        "chainAsTag x",
+        "optionalCalls undefined,1,undefined,undefined",
+        "notAtOnce true",
+        "handedSomething ,0,7",
+        "nested 3",
+        "counted 2",
+        "returnsNothing undefined",
+        "inOrder 123",
+        "thrown x",
+        "pure 1,1",
+        'unnamed ["","","","","",""]',
+        "visitedAgain 1undefined,1undefined",
+        "inTheStack true,true",
+      ].join("\n"),
+    },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      // The ones that can go are gone.
+      expect(code).not.toContain("(() => 3)");
+      expect(code).not.toContain("out.push(2);\n    })()");
+      expect(code).toContain("(0, o.m)()");
+      // The ones that must stay are there.
+      expect(code).toContain("delete (() => d.p)()");
+      expect(code).toContain("(() => o.m)()`x`");
+    },
+  });
+
   // Every top-level statement of /esm.js hoists, so it gets no `init_esm()`
   // wrapper and `require("./esm.js")` prints as `__toCommonJS(exports_esm)`
   // alone: the first token after whichever keyword comes before it.
