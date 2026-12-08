@@ -233,15 +233,6 @@ const SLOT_COUNT_DIVERGENCE: Record<string, number[]> = Object.assign(Object.cre
 // `__proto__: null`: a fixture named "constructor" exists.
 const MINIFY_SYNTAX_DIVERGENCE: Record<string, { compiledFunctions: number; buildError?: true; reason: string }> =
   Object.assign(Object.create(null), {
-    // minify.syntax drops the unreferenced name from `function formatWithUnit() {}`,
-    // making it eligible for the compiler's function-outlining pass (upstream only
-    // outlines anonymous function expressions). The outlined module-level function
-    // is referentially stable with no memo slot, so `_c(1)` is legitimately gone.
-    // This is better output, not a bailout.
-    "new-mutability/repro-destructure-from-prop-with-default-value": {
-      compiledFunctions: 0,
-      reason: "anonymized function expression becomes outlineable; 0 slots needed",
-    },
     // The fixture is `if (function useFoo() { "use memo"; ... }) {}`. The statement does nothing, so minify.syntax
     // removes it, and the compiled function with it.
     "nested-function-discovery-if-test-expr": {

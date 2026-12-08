@@ -1258,6 +1258,10 @@ pub struct BundleOptions<'a> {
     pub minify_syntax: bool,
     /// See `Features::is_library` of the parser.
     pub is_library: bool,
+    /// Statement restructuring on top of `minify_syntax`. Set by `bun build`
+    /// only (the bundler's parse task derives it from `minify_syntax` itself).
+    /// See `bun_js_parser::RuntimeFeatures::minify_syntax_statements`.
+    pub minify_syntax_statements: bool,
     pub minify_identifiers: bool,
     pub keep_names: bool,
     pub dead_code_elimination: bool,
@@ -1491,6 +1495,7 @@ impl<'a> BundleOptions<'a> {
             minify_whitespace: self.minify_whitespace,
             minify_syntax: self.minify_syntax,
             is_library: self.is_library,
+            minify_syntax_statements: self.minify_syntax_statements,
             minify_identifiers: self.minify_identifiers,
             keep_names: self.keep_names,
             dead_code_elimination: self.dead_code_elimination,
@@ -1724,6 +1729,7 @@ impl<'a> BundleOptions<'a> {
             minify_whitespace: false,
             minify_syntax: false,
             is_library: false,
+            minify_syntax_statements: false,
             minify_identifiers: false,
             keep_names: false,
             dead_code_elimination: true,
