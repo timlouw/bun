@@ -3280,7 +3280,10 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
             return None;
         }
 
-        // "(() => x)?.().y" leaves a chain without its start. Nobody writes that.
+        // "const y = () => x; y?.().z" => "(() => x)?.().z" has moved the function to
+        // the start of an optional chain, and without the call the rest of the chain
+        // would have no start. Where the function is written in place the parser has
+        // already made a plain call of it.
         if call.args.len_u32() != 0 || call.optional_chain.is_some() {
             return None;
         }

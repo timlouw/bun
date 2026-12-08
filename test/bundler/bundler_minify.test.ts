@@ -2447,6 +2447,9 @@ describe("bundler", () => {
     ["let y = () => arg0.method; return typeof y()", "return typeof arg0.method;"],
     ["let y = () => unbound; return typeof y()", "return typeof (0, unbound);"],
 
+    // What a substitution leaves without an effect goes the same way
+    ["let y = 2; y < 1", ""],
+
     // Inside a larger expression there is no telling how the call is used
     ["let y = () => arg0.method; return y()()", "return (() => arg0.method)()();"],
     ["let y = () => arg0.method; return y()`x`", "return (() => arg0.method)()`x`;"],
@@ -2511,7 +2514,7 @@ describe("bundler", () => {
         const o = { m() { return this === o ? "o" : "not o"; } };
         function callee() { with (o) return (() => m)()(); }
         function tag() { with (o) return (() => m)()\`x\`; }
-        function moved() { with (o) { let y = () => m; return [y()()]; } }
+        function moved(m) { with (o) { let y = () => m; return [y()()]; } }
         function value() { with (o) return (() => m)() === o.m; }
         console.log(callee(), tag(), moved()[0], value());
       `,
@@ -2538,6 +2541,7 @@ describe("bundler", () => {
       "/entry.js": /* js */ `
         export const direct = (a) => (() => a)();
         export function moved(a) { const y = () => { a(); }; y(); }
+        export function leftover() { let y = 2; y < 1; }
       `,
     },
     bundling: false,
@@ -2546,6 +2550,7 @@ describe("bundler", () => {
       const code = api.readFile("/out.js");
       expect(code).toContain("(() => a)()");
       expect(code).toMatch(/\(\(\) => \{\s*a\(\);?\s*\}\)\(\)/);
+      expect(code).toContain("!1;");
     },
   });
 
