@@ -150,6 +150,18 @@ with the toolchain `rust-toolchain.toml` pins (`nightly-2026-11-14`), Node 22, a
 `bun scripts/build.ts --profile=debug` (the `build:debug` script; `bun bd` is the same with quiet
 logs). A debug binary is 1.7 GB and a worktree's `build/` folder grows to about 18 GB.
 
+**Platform: Linux x64.** Every number in the notes comes from it. On a Windows machine that means
+WSL 2, with the clones inside the Linux file system (under `~`, not under `/mnt/c`, where a tree
+of 100,000 files and a build are far slower), and with the agent's own session started inside WSL
+so that its shell is the Linux one. The cloud container had 4 cores and 15 GB of memory, which was
+enough; WSL gives a distribution less memory than the host has (`free -g` shows it, `.wslconfig`
+raises it), and a build that is killed without an error has usually run out of it. A native
+Windows build is supported upstream (`docs/project/building-windows.mdx`) but is a different
+setup (Visual Studio, a PowerShell session prepared by `scripts/vs-shell.ps1`), its debug build
+has no AddressSanitizer (on by default on Linux and macOS only), and the bash tools of the notes
+have never run there. Windows matters at the end, for CI: `bun run rust:check-all` (step 4)
+compiles every platform's code from Linux.
+
 Several builds have to exist side by side, because nearly every check compares a patched build
 with `main`. The tools expect this layout (`BUN_WORK` is any folder; `tools/run-tests.sh` reads it
 from the environment):
