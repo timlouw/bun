@@ -1840,6 +1840,128 @@ describe("bundler", () => {
     },
   });
 
+  // "let a = undefined" => "let a". Each case is the body of a function and what
+  // the bundle has for it.
+  const letUndefinedCases: [input: string, output: string][] = [
+    // The cases of esbuild's TestMangleInitializer
+    ["const v = undefined; sink(() => v, () => v)", "sink(() => { return; }, () => { return; });"],
+    ["let v = undefined; sink(() => v)", "let v; sink(() => v);"],
+    ["let {} = undefined", "let {} = void 0;"],
+    ["let [] = undefined", "let [] = void 0;"],
+    ["var v = undefined; sink(() => v)", "var v = void 0; sink(() => v);"],
+    ["var {} = undefined", "var {} = void 0;"],
+    ["var [] = undefined", "var [] = void 0;"],
+
+    ["let v = void 0; sink(() => v)", "let v; sink(() => v);"],
+    ["let v = undefined, w = 1, u = undefined; sink(() => v + w + u)", "let v, w = 1, u; sink(() => v + w + u);"],
+    ["for (;;) { let v = undefined; arg0(() => v); v = 1 }", "for (;; ) { let v; arg0(() => v), v = 1; }"],
+    [
+      "switch (arg0) { case 0: let v = undefined; arg0(() => v); case 1: v = 1 }",
+      "switch (arg0) { case 0: let v; arg0(() => v); case 1: v = 1; }",
+    ],
+
+    // A let without a value is undefined where it is read once
+    ["let v = undefined; return v", "return void 0;"],
+    ["let v; return v", "return void 0;"],
+    ["let v; return arg0(v)", "return arg0(void 0);"],
+    ["let v = undefined; return arg0(v)", "return arg0(void 0);"],
+    ["let v; v = arg0; return v", "let v; return v = arg0, v;"],
+    ["let v; v = arg0()", "let v; v = arg0();"],
+    ["let v; arg0(); return v", "let v; return arg0(), v;"],
+    ["let v; v++; return 1", "let v; return v++, 1;"],
+    ["let v; return () => v", "let v; return () => v;"],
+  ];
+  itBundled("minify/LetUndefinedIsImplicit", {
+    files: {
+      "/entry.js": letUndefinedCases
+        .map(([input], i) => `export function f${i}(arg0, arg1) { ${input} }`)
+        .join("\n"),
+    },
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      const head = (i: number) => `function f${i}(arg0, arg1) {`;
+      const printed = letUndefinedCases.map(([input], i) => {
+        const start = code.indexOf(head(i)) + head(i).length;
+        const end = i + 1 < letUndefinedCases.length ? code.indexOf(head(i + 1)) : code.lastIndexOf("export {");
+        const body = code.slice(start, end).trim().replace(/\}$/, "");
+        return [input, body.replaceAll(/\s+/g, " ").trim()];
+      });
+      expect(printed).toEqual(letUndefinedCases);
+    },
+  });
+
+  // A `let` starts out undefined on every turn of a loop, so the value need not
+  // be written. A `var` keeps what it had when its declaration runs again, and
+  // an exported member of a namespace is a property that the assignment makes.
+  itBundled("minify/LetUndefinedKeepsBehavior", {
+    files: {
+      "/entry.ts": /* ts */ `
+        function lets() {
+          const seen = [];
+          for (let i = 0; i < 3; i++) { let c = undefined; seen.push(c); c = i; seen.push(c); }
+          return seen.join();
+        }
+        function vars() {
+          const seen = [];
+          for (let i = 0; i < 3; i++) { var c = undefined; seen.push(c); c = i; seen.push(c); }
+          return seen.join();
+        }
+        function readOnce(f) { let x; return f(x); }
+        function laterCase(n) { switch (n) { case 0: let z = undefined; case 1: try { return String(z); } catch (e) { return e.constructor.name; } } }
+        namespace N { export let member = undefined; let local = undefined; export const read = () => local; }
+        export let exported = undefined;
+        console.log(lets());
+        console.log(vars());
+        console.log(readOnce(String), laterCase(0), laterCase(1));
+        console.log("member" in N, N.read(), exported);
+      `,
+    },
+    minifySyntax: true,
+    run: { stdout: ",0,,1,,2\n,0,,1,,2\nundefined undefined ReferenceError\ntrue undefined undefined" },
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("let c;");
+      expect(code).toContain("var c = void 0");
+      expect(code).toContain("N.member = void 0");
+      expect(code).toContain("let local;");
+      // At the top level of a bundle a `let` is a `var`. Nothing can have given it
+      // a value before its declaration runs, which happens once.
+      expect(code).toContain("var exported;");
+    },
+  });
+
+  // Gated on bundling, like the collapse of an arrow body to an expression. The
+  // runtime transpiler (`bun run`/`bun test`) forces minify-syntax on but never
+  // bundles, and there the value is a part of what
+  // `Function.prototype.toString()` prints.
+  itBundled("minify/LetUndefinedKeptWhenNotBundling", {
+    files: {
+      "/entry.js": /* js */ `
+        export function written() { let a = undefined; return () => a; }
+        export function readOnce(f) { let b; return f(b); }
+      `,
+    },
+    bundling: false,
+    minifySyntax: true,
+    onAfterBundle(api) {
+      const code = api.readFile("/out.js");
+      expect(code).toContain("let a = void 0");
+      expect(code).toMatch(/let b;\s*return f\(b\)/);
+    },
+  });
+
+  itBundled("minify/LetUndefinedKeptWhenNotMinifying", {
+    files: {
+      "/entry.js": /* js */ `
+        export function written() { let a = undefined; return () => a; }
+      `,
+    },
+    onAfterBundle(api) {
+      expect(api.readFile("/out.js")).toContain("let a = undefined;");
+    },
+  });
+
   // A single-use `let` is substituted into whichever child of the next
   // expression reads it. `a` is used where the substitution must happen;
   // `keep` where a side effect in between must block it.

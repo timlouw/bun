@@ -590,6 +590,36 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         },
                     },
                 );
+
+                // Initializing to undefined is implicit, but be careful to not
+                // accidentally cause a syntax error or behavior change by removing
+                // the value
+                //
+                // Good:
+                //   "let a = undefined;" => "let a;"
+                //
+                // Bad (a syntax error):
+                //   "let {} = undefined;" => "let {};"
+                //
+                // Bad (a behavior change):
+                //   "a = 123; var a = undefined;" => "a = 123; var a;"
+                //
+                // An exported member of a namespace is assigned to the namespace
+                // object, and without a value the property would not exist.
+                //
+                // Only when bundling, like the body of an arrow function that is a
+                // single "return": `minify_syntax` is on for every file that Bun
+                // runs, and there this is a part of what
+                // `Function.prototype.toString()` prints.
+                if self.options.features.minify_syntax
+                    && self.options.bundle
+                    && kind == LocalKind::KLet
+                    && matches!(decl.binding.data, BData::BIdentifier(_))
+                    && matches!(decl.value, Some(value) if matches!(value.data, ExprData::EUndefined(_)))
+                    && !(is_export && self.enclosing_namespace_arg_ref.is_some())
+                {
+                    decl.value = None;
+                }
             } else if can_replace_exports {
                 if let BData::BIdentifier(id) = decl.binding.data {
                     let id_ref = id.r#ref;
@@ -1967,10 +1997,19 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                     }
 
                     // The variable must be initialized, since we will be substituting
-                    // the value into the usage.
+                    // the value into the usage. When bundling, a "let" that is given no
+                    // value stands for the undefined that it starts out as, which is no
+                    // longer written.
                     let last_idx = (local.decls.len_u32() - 1) as usize;
                     let last: &mut Decl = &mut local.decls.slice_mut()[last_idx];
-                    let Some(replacement) = last.value else { break };
+                    let replacement = match last.value {
+                        Some(value) => value,
+                        None if p.options.bundle => Expr {
+                            data: ExprData::EUndefined(E::Undefined {}),
+                            loc: last.binding.loc,
+                        },
+                        None => break,
+                    };
 
                     // The binding must be an identifier that is only used once.
                     // Ignore destructuring bindings since that's not the simple case.
