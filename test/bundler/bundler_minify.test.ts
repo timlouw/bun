@@ -2131,7 +2131,7 @@ describe("bundler", () => {
   // the bundle has for it.
   const letUndefinedCases: [input: string, output: string][] = [
     // The cases of esbuild's TestMangleInitializer
-    ["const v = undefined; sink(() => v, () => v)", "sink(() => { return; }, () => { return; });"],
+    ["const v = undefined; sink(() => v, () => v)", "sink(() => {}, () => {});"],
     ["let v = undefined; sink(() => v)", "let v; sink(() => v);"],
     ["let {} = undefined", "let {} = void 0;"],
     ["let [] = undefined", "let [] = void 0;"],
@@ -2367,7 +2367,7 @@ describe("bundler", () => {
     ["(() => { x })()", "x;"],
     ["return (() => arg0)()", "return arg0;"],
     ["return (() => { return arg0 })()", "return arg0;"],
-    ["return (() => { arg0() })()", "return void arg0();"],
+    ["return (() => { arg0() })()", "arg0();"],
     ["/* @__PURE__ */ (() => x)()", ""],
     ["/* @__PURE__ */ (() => x)(y, z)", "y, z;"],
     ["let x = () => { let y = () => z(); y() }; return x", "return () => { z(); };"],
