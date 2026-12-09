@@ -126,8 +126,18 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
         p: &mut Self,
         level: Level,
         optional_chain: &mut Option<OptionalChain>,
+        old_optional_chain: Option<OptionalChain>,
         left: &mut Expr,
     ) -> CResult {
+        // "new a?.b()" does not parse. What "new" constructs is the only thing
+        // that is parsed at this level. One error for a chain: not one for each "?." of it.
+        if level == Level::Member && old_optional_chain.is_none() {
+            p.log().add_range_error(
+                Some(p.source),
+                p.lexer.range(),
+                b"Cannot use an unparenthesized optional chain inside the target of \"new\"",
+            );
+        }
         p.lexer.next()?;
         let mut optional_start: Option<OptionalChain> = Some(OptionalChain::Start);
 
@@ -1568,7 +1578,13 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 T::TBarBar => Self::sfx_t_bar_bar(p, level, left, flags),
                 T::TAmpersandAmpersand => Self::sfx_t_ampersand_ampersand(p, level, left, flags),
                 T::TQuestion => Self::sfx_t_question(p, level, errors.as_deref_mut(), left, flags),
-                T::TQuestionDot => Self::sfx_t_question_dot(p, level, &mut optional_chain, left),
+                T::TQuestionDot => Self::sfx_t_question_dot(
+                    p,
+                    level,
+                    &mut optional_chain,
+                    old_optional_chain,
+                    left,
+                ),
                 T::TTemplateHead => Self::sfx_t_template_head(
                     p,
                     level,
