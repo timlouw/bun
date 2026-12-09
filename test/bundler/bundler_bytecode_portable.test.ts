@@ -442,7 +442,8 @@ describe("bytecode cache portability", () => {
   // Last moved on every platform at once by a new instruction of JavaScriptCore (op_call_varargs_with_spread): a call
   // with a spread argument among other arguments, `f(a, ...b)`, is that one instruction, and every opcode behind it in
   // the list has another number. Every hash of bytecode, and the sizes of the sources with such a call (records.js,
-  // typescript.js, and seven bundles): 8 to 248 bytes less.
+  // typescript.js, and seven bundles): 8 to 248 bytes less. After that, the three `--minify` bundles moved with the
+  // minifier: the single parameter of an arrow function lost its parentheses.
   function expectOutputs(outputs: Record<string, unknown>) {
     expect(
       outputs,
@@ -458,24 +459,24 @@ describe("bytecode cache portability", () => {
           "sha256": "2a5d62fb4ca9d107e3a5bb2abe6a73f3c859a6f1a91c6c3d77653cb8c2053361",
         },
         "bun build --bytecode --minify all.js": {
-          "js": "997cd9f623e21f9ff1b9f383b63371d53b808b74371bdd5ebca462add8da89db",
+          "js": "5b31ad9cc053b5f6f127436b3adba37ff07d681f58056dff9ab2dbe3de905ddf",
           "jsc": {
-            "bytes": 1727160,
-            "sha256": "3008255086e5e42e12bb3a10a404f68b6afc14ed077f9c61d4d29fdbb84c91f0",
+            "bytes": 1726544,
+            "sha256": "e4c0f6b3ac17a32c981097f18319810a398da95f598b6464b05dd591aa69734f",
           },
         },
         "bun build --bytecode --minify features.js": {
-          "js": "4987c5357aa981b9377c173749b78cf1d8cb49b494727665d7220eee55cdcc46",
+          "js": "fae85857d24d97b43afaac2dea57ff2bfd3b0f496e2e24c55b3076364b1148a2",
           "jsc": {
             "bytes": 41992,
-            "sha256": "a32ab3f86bfa5ca6d25f778126fb5d6b7234c326ecd04094bb820af61a88d760",
+            "sha256": "ca2d2d777e766ee60519c16b2ce635a06fd7eda3d9afe9186a2f88de0095bbb4",
           },
         },
         "bun build --bytecode --minify records.js": {
-          "js": "eba33198824cc48f618cb7be37d1321a9fa2daa7b3a1dee17bc67e9e81fc5a62",
+          "js": "e59569e0f9ca94af7bb5c90a78f0c0955117f135d10dde4bfe7b89c076ae045d",
           "jsc": {
-            "bytes": 79504,
-            "sha256": "08bc04569aa16154a027cef5738ffbedafe3139690a45d9f520ea9dd0fb59c09",
+            "bytes": 79496,
+            "sha256": "affaa23337440ca0fc427fc33999bd84e91b1882ccef93dde437e68b98e7a14a",
           },
         },
         "bun build --bytecode acorn/dist/acorn.mjs": {
