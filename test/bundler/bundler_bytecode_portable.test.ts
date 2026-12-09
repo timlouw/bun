@@ -442,7 +442,8 @@ describe("bytecode cache portability", () => {
   // Last moved on every platform at once by a new instruction of JavaScriptCore (op_call_varargs_with_spread): a call
   // with a spread argument among other arguments, `f(a, ...b)`, is that one instruction, and every opcode behind it in
   // the list has another number. Every hash of bytecode, and the sizes of the sources with such a call (records.js,
-  // typescript.js, and seven bundles): 8 to 248 bytes less.
+  // typescript.js, and seven bundles): 8 to 248 bytes less. After that, two of the `--minify` bundles moved with the
+  // minifier: an arrow function that is called where it is written is unwrapped.
   function expectOutputs(outputs: Record<string, unknown>) {
     expect(
       outputs,
@@ -458,10 +459,10 @@ describe("bytecode cache portability", () => {
           "sha256": "2a5d62fb4ca9d107e3a5bb2abe6a73f3c859a6f1a91c6c3d77653cb8c2053361",
         },
         "bun build --bytecode --minify all.js": {
-          "js": "997cd9f623e21f9ff1b9f383b63371d53b808b74371bdd5ebca462add8da89db",
+          "js": "ad40f3a6d9f90a6233781d0e2d57d6a9246e5752a94f8cf7a54be361e0513e27",
           "jsc": {
-            "bytes": 1727160,
-            "sha256": "3008255086e5e42e12bb3a10a404f68b6afc14ed077f9c61d4d29fdbb84c91f0",
+            "bytes": 1726224,
+            "sha256": "28f3af985a4ce61b7725e4d5b166b850556b7356e62077d66e4e51d33e7d28ef",
           },
         },
         "bun build --bytecode --minify features.js": {
@@ -472,10 +473,10 @@ describe("bytecode cache portability", () => {
           },
         },
         "bun build --bytecode --minify records.js": {
-          "js": "eba33198824cc48f618cb7be37d1321a9fa2daa7b3a1dee17bc67e9e81fc5a62",
+          "js": "ab7cd00f3d3aaab86ce21517bff223cbf9ee6a98fb4581fc4fad683eedf1481b",
           "jsc": {
-            "bytes": 79504,
-            "sha256": "08bc04569aa16154a027cef5738ffbedafe3139690a45d9f520ea9dd0fb59c09",
+            "bytes": 78592,
+            "sha256": "3697ed92b8698b5b9273ed6d5eb6f26f3da1382f2809d3bbcd3b68978a402117",
           },
         },
         "bun build --bytecode acorn/dist/acorn.mjs": {

@@ -1942,6 +1942,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                 //   // After
                 //   return fn().prop;
                 //
+                let mut substituted = false;
                 'inner: while output.len() > 0 {
                     // Ignore "var" declarations since those have function-level scope and
                     // we may not have visited all of their uses yet by this point. We
@@ -1997,6 +1998,7 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                             // Read as "more uses than accounted for" when finalizing.
                             p.namespace_tracked_uses.insert(id, u32::MAX);
                         }
+                        substituted = true;
                         match local.decls.len_u32() {
                             1 => {
                                 local.decls.clear();
@@ -2012,6 +2014,19 @@ impl<'a, const TYPESCRIPT: bool, const SCAN_ONLY: bool> P<'a, '_, TYPESCRIPT, SC
                         }
                     }
                     break;
+                }
+
+                // Where an arrow function that is called at once goes away, a
+                // substitution can leave something that is no longer needed:
+                // "const y = () => { x() }; y()" => "(() => { x() })()" => "void x()" => "x()"
+                if substituted
+                    && p.options.bundle
+                    && let StmtData::SExpr(mut s_expr) = stmt.data
+                {
+                    match SideEffects::simplify_unused_expr(p, s_expr.value) {
+                        Some(value) => s_expr.value = value,
+                        None => continue,
+                    }
                 }
             }
 
