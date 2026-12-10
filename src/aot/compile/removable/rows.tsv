@@ -257,7 +257,7 @@
 +	+	+	-	-	ts	function f(...a: any[]): any {} const MARK = /* @__PURE__ */ f?.();
 +	+	+	-	-	ts	const MARK = /* @__PURE__ */ (() => { sideEffect(); })();
 +	+	+	-	-	ts	const MARK = /* @__PURE__ */ unknownGlobal();
--	-	-	-	-	ts	const MARK = (() => {})();
+-	-	+	-	-	ts	const MARK = (() => {})();
 -	-	-	-	-	ts	function f(...a: any[]): any {} const MARK = /* a comment */ f();
 -	-	-	-	-	ts	function f(...a: any[]): any {} const MARK = /* @__PURE__ */ f() + f();
 +	+	+	-	-	ts	function f(...a: any[]): any {} /* @__PURE__ */ f("MARK");
@@ -937,7 +937,7 @@
 -	-	-	-	-	ts	let a: any = 1, b: any = 2; function f(...a: any[]): any {} switch (a) { case 1: f("MARK"); }
 -	-	-	-	-	ts	throw "MARK";
 -	-	-	-	-	ts	MARK: for (;;) break MARK;
--	-	-	-	-	ts	MARK: { }
+-	-	+	-	-	ts	MARK: { }
 -	-	-	-	-	ts	let a: any = 1, b: any = 2; a = "MARK";
 -	-	-	-	-	ts	let a: any = 1, b: any = 2; a += "MARK";
 -	-	-	-	-	ts	let a: any = 1, b: any = 2; a ||= "MARK";
